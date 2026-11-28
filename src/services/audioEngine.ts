@@ -235,6 +235,24 @@ export class AudioEngine {
     await Promise.allSettled(promises);
   }
 
+  public async refreshAudioSink(): Promise<string> {
+    let targetSink = this.sinkId || 'default';
+    try {
+      if (navigator.mediaDevices?.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const outputs = devices.filter((d) => d.kind === 'audiooutput');
+        const stillExists = targetSink === 'default' || outputs.some((d) => d.deviceId === targetSink);
+        if (!stillExists) {
+          targetSink = 'default';
+        }
+      }
+    } catch {
+      targetSink = 'default';
+    }
+    await this.setSinkId(targetSink);
+    return targetSink;
+  }
+
   public setPreGain(gainDb: number): void {
     if (!this.preGainNode || !this.audioCtx) return;
     try {

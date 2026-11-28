@@ -10,6 +10,7 @@ import {
   Moon,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { usePlaybackProgress } from '../services/progressStore';
 import { audioEngine } from '../services/audioEngine';
 import { formatTime, getTrackColor } from '../utils/helpers';
 import {
@@ -36,8 +37,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const {
     currentTrack,
     isPlaying,
-    currentTime,
-    duration,
     volume,
     isMuted,
     shuffle,
@@ -63,6 +62,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     smartPlaybackInterruptingApp,
     smartPlaybackStatus,
   } = usePlayer();
+  const { currentTime, duration } = usePlaybackProgress();
   const isGlass = themeAppearance === 'aura_glass';
 
   // Playbar drag & scrubbing state + DOM refs for 0ms lag synchronization
@@ -624,28 +624,33 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 className="absolute top-0 bottom-0 left-0 bg-white/20 rounded-full hidden pointer-events-none"
               />
 
-              {/* Glowing Dynamic Accent Gradient Fill */}
+              {/* Glowing Dynamic Song Accent Gradient Fill */}
               <div
                 ref={progressFillRef}
                 style={{
                   width: `${progressPercent}%`,
-                  background: 'var(--accent-gradient-h, linear-gradient(90deg, #1DB954, #19E6A0))',
+                  background: 'linear-gradient(90deg, var(--accent), var(--song-accent, var(--accent)))',
+                  boxShadow:
+                    isPlaying || isDraggingProgress
+                      ? '0 0 12px color-mix(in srgb, var(--song-accent, var(--accent)) 55%, transparent)'
+                      : undefined,
                 }}
-                className={`h-full rounded-full relative transition-none ${
-                  isPlaying || isDraggingProgress ? 'shadow-[0_0_10px_var(--accent-glow)]' : ''
-                }`}
+                className="h-full rounded-full relative transition-none"
               />
             </div>
 
             {/* Smooth Playhead Knob: expands on hover/drag */}
             <div
               ref={progressKnobRef}
-              className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 bg-white rounded-full ring-2 ring-[var(--accent)] shadow-[0_0_8px_var(--accent-glow)] pointer-events-none transition-[width,height,opacity,transform] duration-150 ease-out ${
+              className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 bg-white rounded-full pointer-events-none transition-[width,height,opacity,transform] duration-150 ease-out ${
                 isDraggingProgress
-                  ? 'w-3 h-3 opacity-100 scale-110 ring-4 ring-[var(--accent)]/50 shadow-[0_0_12px_var(--accent-glow)]'
+                  ? 'w-3 h-3 opacity-100 scale-110'
                   : 'w-0 h-0 opacity-0 group-hover/scrubber:w-3 group-hover/scrubber:h-3 group-hover/scrubber:opacity-100'
               }`}
-              style={{ left: `${progressPercent}%` }}
+              style={{
+                left: `${progressPercent}%`,
+                boxShadow: '0 0 0 2px var(--song-accent, var(--accent)), 0 0 10px color-mix(in srgb, var(--song-accent, var(--accent)) 60%, transparent)',
+              }}
             />
 
             {/* Hover preview timestamp tooltip */}

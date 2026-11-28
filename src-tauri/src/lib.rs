@@ -12,6 +12,7 @@ pub mod playback_state;
 pub mod audio_monitor;
 pub mod smart_playback;
 pub mod db;
+pub mod watcher;
 
 use base64::Engine;
 use downloader::{run_download, stop_download, DownloaderState};
@@ -490,6 +491,7 @@ fn get_settings(state: State<'_, AppState>) -> AppSettings {
 fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> AppSettings {
     persist_settings(&settings);
     sync_streamer_authorized_roots(&settings);
+    watcher::update_watched_directories(&settings.music_directories);
     let mut lock = state.settings.lock().unwrap();
     *lock = settings.clone();
     settings
@@ -1193,6 +1195,15 @@ async fn db_get_top_tracks(
 }
 
 #[tauri::command]
+async fn db_get_play_history(
+    state: State<'_, AppState>,
+    limit: Option<u32>,
+) -> Result<Vec<db::PlayHistoryRecord>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::get_play_history(&conn, limit.unwrap_or(5000)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn db_get_playlists(state: State<'_, AppState>) -> Result<Vec<db::DbPlaylist>, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     db::get_all_playlists(&conn).map_err(|e| e.to_string())
@@ -1306,6 +1317,158 @@ async fn db_delete_playlist(state: State<'_, AppState>, id: String) -> Result<()
     db::delete_playlist(&conn, &id).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn db_get_liked_tracks(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::get_liked_track_ids(&conn).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn db_sync_liked_tracks(state: State<'_, AppState>, track_ids: Vec<String>) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::sync_liked_tracks(&conn, &track_ids).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn db_get_kv(state: State<'_, AppState>, key: String) -> Result<Option<String>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::get_app_kv(&conn, &key).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn db_set_kv(state: State<'_, AppState>, key: String, value: String) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    db::set_app_kv(&conn, &key, &value).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_mini_player_mode(
+    window: tauri::WebviewWindow,
+    enable: bool,
+    restore_width: Option<u32>,
+    restore_height: Option<u32>,
+) -> Result<(), String> {
+    if enable {
+        if window.is_maximized().unwrap_or(false) {
+            let _ = window.unmaximize();
+        }
+        let _ = window.set_min_size(Some(tauri::LogicalSize::new(400.0, 250.0)));
+        let _ = window.set_max_size(Some(tauri::LogicalSize::new(400.0, 250.0)));
+        let _ = window.set_resizable(false);
+        let _ = window.set_always_on_top(true);
+
+        #[cfg(windows)]
+        if let Ok(hwnd) = window.hwnd() {
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let phys_w = (400.0 * scale).round() as i32;
+            let phys_h = (250.0 * scale).round() as i32;
+            unsafe {
+                use windows::Win32::Foundation::HWND;
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    SetWindowPos, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+                };
+                let _ = SetWindowPos(
+                    HWND(hwnd.0 as *mut _),
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    phys_w,
+                    phys_h,
+                    SWP_NOMOVE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = window.set_size(tauri::LogicalSize::new(400.0, 250.0));
+        }
+    } else {
+        let _ = window.set_always_on_top(false);
+        let _ = window.set_max_size(None::<tauri::LogicalSize<f64>>);
+        let _ = window.set_min_size(Some(tauri::LogicalSize::new(960.0, 640.0)));
+        let _ = window.set_resizable(true);
+        let target_w = restore_width.unwrap_or(1280).max(960) as f64;
+        let target_h = restore_height.unwrap_or(840).max(640) as f64;
+
+        #[cfg(windows)]
+        if let Ok(hwnd) = window.hwnd() {
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let phys_w = (target_w * scale).round() as i32;
+            let phys_h = (target_h * scale).round() as i32;
+            unsafe {
+                use windows::Win32::Foundation::HWND;
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    SetWindowPos, HWND_NOTOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+                };
+                let _ = SetWindowPos(
+                    HWND(hwnd.0 as *mut _),
+                    Some(HWND_NOTOPMOST),
+                    0,
+                    0,
+                    phys_w,
+                    phys_h,
+                    SWP_NOMOVE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = window.set_size(tauri::LogicalSize::new(target_w, target_h));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn start_global_media_hotkeys(app: AppHandle) {
+    std::thread::spawn(move || {
+        unsafe {
+            use windows::Win32::UI::Input::KeyboardAndMouse::{
+                RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT,
+            };
+            use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
+
+            // Virtual key codes: Media Next (0xB0), Prev (0xB1), Stop (0xB2), Play/Pause (0xB3)
+            const ID_PLAY_PAUSE: i32 = 1;
+            const ID_NEXT: i32 = 2;
+            const ID_PREV: i32 = 3;
+            const ID_STOP: i32 = 4;
+
+            let r1 = RegisterHotKey(None, ID_PLAY_PAUSE, MOD_NOREPEAT, 0xB3).is_ok();
+            let r2 = RegisterHotKey(None, ID_NEXT, MOD_NOREPEAT, 0xB0).is_ok();
+            let r3 = RegisterHotKey(None, ID_PREV, MOD_NOREPEAT, 0xB1).is_ok();
+            let r4 = RegisterHotKey(None, ID_STOP, MOD_NOREPEAT, 0xB2).is_ok();
+
+            if !r1 && !r2 && !r3 && !r4 {
+                return;
+            }
+
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.message == WM_HOTKEY {
+                    match msg.wParam.0 as i32 {
+                        ID_PLAY_PAUSE | ID_STOP => {
+                            let _ = app.emit("tray://play-pause", ());
+                        }
+                        ID_NEXT => {
+                            let _ = app.emit("tray://next", ());
+                        }
+                        ID_PREV => {
+                            let _ = app.emit("tray://prev", ());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+
+            if r1 { let _ = UnregisterHotKey(None, ID_PLAY_PAUSE); }
+            if r2 { let _ = UnregisterHotKey(None, ID_NEXT); }
+            if r3 { let _ = UnregisterHotKey(None, ID_PREV); }
+            if r4 { let _ = UnregisterHotKey(None, ID_STOP); }
+        }
+    });
+}
+
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -1314,6 +1477,7 @@ pub fn run() {
 
     let initial_settings = load_persisted_settings();
     sync_streamer_authorized_roots(&initial_settings);
+    let initial_watch_dirs = initial_settings.music_directories.clone();
     let db_conn = match db::init_db() {
         Ok(c) => c,
         Err(e) => {
@@ -1329,13 +1493,37 @@ pub fn run() {
         db: Mutex::new(db_conn),
     };
 
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            let files: Vec<String> = argv
+                .into_iter()
+                .skip(1)
+                .filter(|arg| !arg.starts_with('-'))
+                .collect();
+            if !files.is_empty() {
+                let _ = app.emit("single-instance-files", files);
+            }
+        }));
+    }
+
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(app_state)
-        .setup(|app| {
+        .setup(move |app| {
+            watcher::start_library_watcher(app.handle().clone(), initial_watch_dirs.clone());
+            #[cfg(windows)]
+            start_global_media_hotkeys(app.handle().clone());
             let _tray = TrayIconBuilder::with_id("main_tray")
                 .icon(app.default_window_icon().unwrap().clone())
                 .on_tray_icon_event(|tray, event| {
@@ -1538,6 +1726,7 @@ pub fn run() {
             db_get_library,
             db_record_playback_session,
             db_get_top_tracks,
+            db_get_play_history,
             db_get_playlists,
             db_create_playlist,
             db_get_playlist_tracks,
@@ -1546,6 +1735,11 @@ pub fn run() {
             db_reorder_playlist_tracks,
             db_update_playlist,
             db_delete_playlist,
+            db_get_liked_tracks,
+            db_sync_liked_tracks,
+            db_get_kv,
+            db_set_kv,
+            set_mini_player_mode,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

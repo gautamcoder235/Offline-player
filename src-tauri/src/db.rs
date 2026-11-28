@@ -162,6 +162,31 @@ fn run_migrations(conn: &Connection) -> Result<()> {
         )?;
     }
 
+    if current_version < 2 {
+        conn.execute_batch(
+            "
+            BEGIN TRANSACTION;
+
+            CREATE TABLE IF NOT EXISTS liked_tracks (
+                track_id TEXT PRIMARY KEY,
+                liked_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS app_state_kv (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_tracks_title_nocase ON tracks(title COLLATE NOCASE ASC);
+
+            INSERT INTO schema_migrations (version, applied_at) VALUES (2, unixepoch());
+
+            COMMIT;
+            "
+        )?;
+    }
+
     Ok(())
 }
 
@@ -458,6 +483,45 @@ pub fn get_top_tracks(conn: &Connection, time_range: &str, limit: u32) -> Result
     }
 
     Ok(tracks)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlayHistoryRecord {
+    pub id: String,
+    pub track_id: String,
+    pub timestamp: i64,
+    pub duration_played: f64,
+    pub completed: bool,
+    pub was_replay: bool,
+}
+
+pub fn get_play_history(conn: &Connection, limit: u32) -> Result<Vec<PlayHistoryRecord>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT id, track_id, timestamp, duration_played, completed, was_replay
+        FROM play_history
+        ORDER BY timestamp DESC
+        LIMIT ?1
+        ",
+    )?;
+
+    let rows = stmt.query_map(params![limit], |row| {
+        Ok(PlayHistoryRecord {
+            id: row.get(0)?,
+            track_id: row.get(1)?,
+            timestamp: row.get(2)?,
+            duration_played: row.get(3)?,
+            completed: row.get::<_, i32>(4)? != 0,
+            was_replay: row.get::<_, i32>(5)? != 0,
+        })
+    })?;
+
+    let mut records = Vec::new();
+    for r in rows {
+        records.push(r?);
+    }
+    records.reverse();
+    Ok(records)
 }
 
 // ============================================================================
@@ -858,4 +922,67 @@ fn evaluate_smart_playlist(conn: &Connection, rules_json: &str) -> Result<Vec<Tr
         tracks.push(r?);
     }
     Ok(tracks)
+}
+
+// ============================================================================
+// Liked Tracks & App Key-Value Persistence (SQLite)
+// ============================================================================
+
+pub fn get_liked_track_ids(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT track_id FROM liked_tracks ORDER BY liked_at DESC")?;
+    let rows = stmt.query_map([], |row| row.get(0))?;
+    let mut ids = Vec::new();
+    for r in rows {
+        ids.push(r?);
+    }
+    Ok(ids)
+}
+
+pub fn sync_liked_tracks(conn: &Connection, track_ids: &[String]) -> Result<()> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0) as i64;
+
+    let tx = conn.unchecked_transaction()?;
+    tx.execute("DELETE FROM liked_tracks", [])?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT OR IGNORE INTO liked_tracks (track_id, liked_at) VALUES (?1, ?2)",
+        )?;
+        for (idx, tid) in track_ids.iter().enumerate() {
+            stmt.execute(params![tid, now - idx as i64])?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn get_app_kv(conn: &Connection, key: &str) -> Result<Option<String>> {
+    let mut stmt = conn.prepare("SELECT value FROM app_state_kv WHERE key = ?1")?;
+    let mut rows = stmt.query(params![key])?;
+    if let Some(row) = rows.next()? {
+        Ok(Some(row.get(0)?))
+    } else {
+        Ok(None)
+    }
+}
+
+pub fn set_app_kv(conn: &Connection, key: &str, value: &str) -> Result<()> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0) as i64;
+
+    conn.execute(
+        "
+        INSERT INTO app_state_kv (key, value, updated_at)
+        VALUES (?1, ?2, ?3)
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value,
+            updated_at = excluded.updated_at
+        ",
+        params![key, value, now],
+    )?;
+    Ok(())
 }

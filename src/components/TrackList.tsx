@@ -32,7 +32,7 @@ import { usePlayer } from '../context/PlayerContext';
 import { getTrackColor } from '../utils/helpers';
 import { renderHighlightedSnippet, getMatchingLyricSnippet, isCjkText } from '../utils/lyricsSearch';
 import { getArtistPlaylistTrackIds, cleanArtistName } from '../utils/artistUtils';
-import { resolveTrackAlbumName, isJunkAlbumName } from '../utils/albumUtils';
+import { resolveTrackAlbumName, isJunkAlbumName, findAlbumGroupForTrack } from '../utils/albumUtils';
 import { formatListeningTime } from '../utils/affinityEngine';
 import { DeleteTrackModal } from './DeleteTrackModal';
 import { EditTrackTagsModal } from './EditTrackTagsModal';
@@ -715,7 +715,7 @@ export const TrackList: React.FC<TrackListProps> = ({
       >
         {/* Modern Hero Header with Dynamic Album Art / Collage */}
         {title && (
-          <div className={`relative p-6 md:p-8 flex flex-col md:flex-row md:items-end justify-between gap-6 md:gap-8 transition-colors duration-300 ${
+          <div className={`relative p-6 md:p-8 flex flex-col gap-5 transition-colors duration-300 ${
             isGlass
               ? 'bg-gradient-to-b from-white/[0.04] via-transparent to-transparent'
               : 'bg-gradient-to-b from-[#181622]/80 via-[#100F15]/40 to-transparent'
@@ -723,138 +723,76 @@ export const TrackList: React.FC<TrackListProps> = ({
             {/* Ambient diffused atmospheric glow */}
             <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[var(--accent)]/[0.08] blur-[100px] pointer-events-none" />
 
-            {/* Left: Artwork + Title Metadata */}
-            <div className="flex items-end gap-6 md:gap-8 min-w-0 flex-1 relative z-10">
-              {/* Artwork Container with rich drop-shadow and hover play overlay */}
-              <div className="w-36 h-36 md:w-44 md:h-44 lg:w-48 lg:h-48 rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.8)] border border-white/[0.12] shrink-0 bg-[#14131A] flex items-center justify-center relative group/heroart transition-transform duration-300 hover:scale-[1.02]">
-                {isCollage ? (
-                  <div className="w-full h-full grid grid-cols-2 grid-rows-2">
-                    {tracksWithCovers.slice(0, 4).map((art, i) => (
-                      <img key={i} src={art} alt="" className="w-full h-full object-cover transition-transform duration-300 group-hover/heroart:scale-105" />
-                    ))}
-                  </div>
-                ) : heroCover ? (
-                  <img src={heroCover} alt={title} className="w-full h-full object-cover transition-transform duration-300 group-hover/heroart:scale-105" />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#1A1924] to-[#121118]">
-                    <Disc3 className="w-16 h-16 text-[var(--accent)]/40 animate-pulse" />
-                  </div>
-                )}
-
-                {/* Quick Play overlay on artwork hover */}
-                <button
-                  type="button"
-                  onClick={handleHeroPlayAll}
-                  className="absolute inset-0 bg-black/50 opacity-0 group-hover/heroart:opacity-100 flex items-center justify-center transition-all duration-200 cursor-pointer backdrop-blur-[2px]"
-                  aria-label={isThisListPlaying ? "Pause" : "Play"}
-                >
-                  <div className="w-14 h-14 rounded-full bg-[var(--accent)] text-[var(--accent-contrast,#000000)] flex items-center justify-center shadow-xl hover:scale-110 active:scale-95 transition-transform" style={{ boxShadow: '0 8px 24px var(--accent-glow)' }}>
-                    {isThisListPlaying ? (
-                      <Pause className="w-6 h-6 fill-current" />
-                    ) : (
-                      <Play className="w-6 h-6 fill-current ml-0.5" />
-                    )}
-                  </div>
-                </button>
-              </div>
-
-              {/* Title & Metadata */}
-              <div className="flex flex-col gap-2 min-w-0 flex-1 pb-1">
-                <span className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)] flex items-center gap-1.5">
-                  <Sparkles className="w-3 h-3 text-[var(--accent)]" />
-                  <span>
-                    {playlistId === 'top_tracks'
-                      ? 'Personal Affinity Engine'
-                      : title === 'Liked Songs'
-                      ? 'Playlist'
-                      : 'Collection'}
-                  </span>
-                </span>
-
-                <h1 className="text-3xl md:text-5xl font-black text-[#F4F2F7] tracking-tight truncate leading-tight drop-shadow-[0_2px_12px_rgba(0,0,0,0.5)]">
-                  {title}
-                </h1>
-
-                {/* Subtitle & Live Stats */}
-                <div className="flex items-center gap-2 text-xs text-[#A9A5B3] font-medium mt-0.5 flex-wrap">
-                  <span className="text-[#F4F2F7] font-semibold">MusicVault</span>
-                  <span className="text-[#555260]">•</span>
-                  <span>{tracks.length} {tracks.length === 1 ? 'song' : 'songs'}</span>
-                  {totalDurationStr && (
-                    <>
-                      <span className="text-[#555260]">•</span>
-                      <span className="font-mono text-[#8E8A98]">{totalDurationStr}</span>
-                    </>
+            <div className="flex flex-wrap items-end justify-between gap-6 relative z-10">
+              {/* Left: Artwork + Title Metadata */}
+              <div className="flex items-end gap-5 md:gap-7 min-w-[260px] flex-1">
+                {/* Artwork Container with rich drop-shadow and hover play overlay */}
+                <div className="w-32 h-32 sm:w-36 sm:h-36 md:w-44 md:h-44 rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.8)] border border-white/[0.12] shrink-0 bg-[#14131A] flex items-center justify-center relative group/heroart transition-transform duration-300 hover:scale-[1.02]">
+                  {isCollage ? (
+                    <div className="w-full h-full grid grid-cols-2 grid-rows-2">
+                      {tracksWithCovers.slice(0, 4).map((art, i) => (
+                        <img key={i} src={art} alt="" className="w-full h-full object-cover transition-transform duration-300 group-hover/heroart:scale-105" />
+                      ))}
+                    </div>
+                  ) : heroCover ? (
+                    <img src={heroCover} alt={title} className="w-full h-full object-cover transition-transform duration-300 group-hover/heroart:scale-105" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#1A1924] to-[#121118]">
+                      <Disc3 className="w-16 h-16 text-[var(--accent)]/40 animate-pulse" />
+                    </div>
                   )}
+
+                  {/* Quick Play overlay on artwork hover */}
+                  <button
+                    type="button"
+                    onClick={handleHeroPlayAll}
+                    className="absolute inset-0 bg-black/50 opacity-0 group-hover/heroart:opacity-100 flex items-center justify-center transition-all duration-200 cursor-pointer backdrop-blur-[2px]"
+                    aria-label={isThisListPlaying ? "Pause" : "Play"}
+                  >
+                    <div className="w-14 h-14 rounded-full bg-[var(--accent)] text-[var(--accent-contrast,#000000)] flex items-center justify-center shadow-xl hover:scale-110 active:scale-95 transition-transform" style={{ boxShadow: '0 8px 24px var(--accent-glow)' }}>
+                      {isThisListPlaying ? (
+                        <Pause className="w-6 h-6 fill-current" />
+                      ) : (
+                        <Play className="w-6 h-6 fill-current ml-0.5" />
+                      )}
+                    </div>
+                  </button>
                 </div>
 
-                {/* Spotify-style Time Range Selector Pills for Top Tracks */}
-                {playlistId === 'top_tracks' && (
-                  <div className="flex items-center gap-2 mt-3 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setTopTracksTimeRange('short_term')}
-                      className={`group/pill flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 active:scale-95 cursor-pointer ${
-                        topTracksTimeRange === 'short_term'
-                          ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
-                          : 'bg-[#16151D] text-[#8E8A99] hover:text-[#F4F2F7] hover:bg-[#1E1D27] border border-[#2B2936] hover:border-[#3D3A4B]'
-                      }`}
-                      style={topTracksTimeRange === 'short_term' ? { boxShadow: '0 2px 12px var(--accent-glow)' } : undefined}
-                    >
-                      <Flame
-                        className={`w-3.5 h-3.5 transition-transform duration-200 group-hover/pill:scale-110 ${
-                          topTracksTimeRange === 'short_term'
-                            ? 'fill-current text-current'
-                            : 'text-[#FF7A00] fill-[#FF7A00]/25'
-                        }`}
-                      />
-                      <span>On Repeat (30 Days)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTopTracksTimeRange('medium_term')}
-                      className={`group/pill flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 active:scale-95 cursor-pointer ${
-                        topTracksTimeRange === 'medium_term'
-                          ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
-                          : 'bg-[#16151D] text-[#8E8A99] hover:text-[#F4F2F7] hover:bg-[#1E1D27] border border-[#2B2936] hover:border-[#3D3A4B]'
-                      }`}
-                      style={topTracksTimeRange === 'medium_term' ? { boxShadow: '0 2px 12px var(--accent-glow)' } : undefined}
-                    >
-                      <CalendarDays
-                        className={`w-3.5 h-3.5 transition-transform duration-200 group-hover/pill:scale-110 ${
-                          topTracksTimeRange === 'medium_term'
-                            ? 'stroke-current stroke-[2.3]'
-                            : 'text-[#00F2FE]'
-                        }`}
-                      />
-                      <span>Past 6 Months</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTopTracksTimeRange('all_time')}
-                      className={`group/pill flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 active:scale-95 cursor-pointer ${
-                        topTracksTimeRange === 'all_time'
-                          ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
-                          : 'bg-[#16151D] text-[#8E8A99] hover:text-[#F4F2F7] hover:bg-[#1E1D27] border border-[#2B2936] hover:border-[#3D3A4B]'
-                      }`}
-                      style={topTracksTimeRange === 'all_time' ? { boxShadow: '0 2px 12px var(--accent-glow)' } : undefined}
-                    >
-                      <Trophy
-                        className={`w-3.5 h-3.5 transition-transform duration-200 group-hover/pill:scale-110 ${
-                          topTracksTimeRange === 'all_time'
-                            ? 'fill-current text-current'
-                            : 'text-[#E8C77A] fill-[#E8C77A]/30'
-                        }`}
-                      />
-                      <span>All Time</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
+                {/* Title & Metadata */}
+                <div className="flex flex-col gap-2 min-w-[180px] flex-1 pb-1">
+                  <span className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)] flex items-center gap-1.5">
+                    <Sparkles className="w-3 h-3 text-[var(--accent)] shrink-0" />
+                    <span className="truncate">
+                      {playlistId === 'top_tracks'
+                        ? 'Personal Affinity Engine'
+                        : title === 'Liked Songs'
+                        ? 'Playlist'
+                        : 'Collection'}
+                    </span>
+                  </span>
 
-            {/* Right: Actions in Hero Header (Restored to Clean Original Placement) */}
-            <div className="flex items-center gap-3 shrink-0 relative z-10 pb-1 self-end">
+                  <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-[#F4F2F7] tracking-tight truncate leading-tight drop-shadow-[0_2px_12px_rgba(0,0,0,0.5)]">
+                    {title}
+                  </h1>
+
+                  {/* Subtitle & Live Stats */}
+                  <div className="flex items-center gap-2 text-xs text-[#A9A5B3] font-medium mt-0.5 flex-wrap">
+                    <span className="text-[#F4F2F7] font-semibold">MusicVault</span>
+                    <span className="text-[#555260]">•</span>
+                    <span>{tracks.length} {tracks.length === 1 ? 'song' : 'songs'}</span>
+                    {totalDurationStr && (
+                      <>
+                        <span className="text-[#555260]">•</span>
+                        <span className="font-mono text-[#8E8A98]">{totalDurationStr}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Actions in Hero Header */}
+              <div className="flex items-center gap-3 shrink-0 pb-1">
               {/* Play All Button */}
               <button
                 type="button"
@@ -906,7 +844,9 @@ export const TrackList: React.FC<TrackListProps> = ({
                   type="button"
                   onClick={() => {
                     const rangeLabel =
-                      topTracksTimeRange === 'short_term'
+                      topTracksTimeRange === 'trending'
+                        ? 'Hot Now'
+                        : topTracksTimeRange === 'short_term'
                         ? 'On Repeat'
                         : topTracksTimeRange === 'medium_term'
                         ? 'Past 6 Months'
@@ -940,7 +880,90 @@ export const TrackList: React.FC<TrackListProps> = ({
                   <X className="w-3 h-3 ml-0.5 opacity-70 hover:opacity-100" />
                 </button>
               )}
+              </div>
             </div>
+
+            {/* Time Range Selector Pills for Top Tracks (Full-Width Row) */}
+            {playlistId === 'top_tracks' && (
+              <div className="flex flex-wrap items-center gap-2 relative z-10 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setTopTracksTimeRange('trending')}
+                  className={`group/pill flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 active:scale-95 cursor-pointer ${
+                    topTracksTimeRange === 'trending'
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
+                      : 'bg-[#16151D] text-[#8E8A99] hover:text-[#F4F2F7] hover:bg-[#1E1D27] border border-[#2B2936] hover:border-[#3D3A4B]'
+                  }`}
+                  style={topTracksTimeRange === 'trending' ? { boxShadow: '0 2px 12px var(--accent-glow)' } : undefined}
+                >
+                  <Sparkles
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover/pill:scale-110 ${
+                      topTracksTimeRange === 'trending'
+                        ? 'fill-current text-current'
+                        : 'text-[#19E6A0]'
+                    }`}
+                  />
+                  <span>Hot Now (7 Days)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTopTracksTimeRange('short_term')}
+                  className={`group/pill flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 active:scale-95 cursor-pointer ${
+                    topTracksTimeRange === 'short_term'
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
+                      : 'bg-[#16151D] text-[#8E8A99] hover:text-[#F4F2F7] hover:bg-[#1E1D27] border border-[#2B2936] hover:border-[#3D3A4B]'
+                  }`}
+                  style={topTracksTimeRange === 'short_term' ? { boxShadow: '0 2px 12px var(--accent-glow)' } : undefined}
+                >
+                  <Flame
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover/pill:scale-110 ${
+                      topTracksTimeRange === 'short_term'
+                        ? 'fill-current text-current'
+                        : 'text-[#FF7A00] fill-[#FF7A00]/25'
+                    }`}
+                  />
+                  <span>On Repeat (30 Days)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTopTracksTimeRange('medium_term')}
+                  className={`group/pill flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 active:scale-95 cursor-pointer ${
+                    topTracksTimeRange === 'medium_term'
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
+                      : 'bg-[#16151D] text-[#8E8A99] hover:text-[#F4F2F7] hover:bg-[#1E1D27] border border-[#2B2936] hover:border-[#3D3A4B]'
+                  }`}
+                  style={topTracksTimeRange === 'medium_term' ? { boxShadow: '0 2px 12px var(--accent-glow)' } : undefined}
+                >
+                  <CalendarDays
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover/pill:scale-110 ${
+                      topTracksTimeRange === 'medium_term'
+                        ? 'stroke-current stroke-[2.3]'
+                        : 'text-[#00F2FE]'
+                    }`}
+                  />
+                  <span>Past 6 Months</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTopTracksTimeRange('all_time')}
+                  className={`group/pill flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 active:scale-95 cursor-pointer ${
+                    topTracksTimeRange === 'all_time'
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
+                      : 'bg-[#16151D] text-[#8E8A99] hover:text-[#F4F2F7] hover:bg-[#1E1D27] border border-[#2B2936] hover:border-[#3D3A4B]'
+                  }`}
+                  style={topTracksTimeRange === 'all_time' ? { boxShadow: '0 2px 12px var(--accent-glow)' } : undefined}
+                >
+                  <Trophy
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover/pill:scale-110 ${
+                      topTracksTimeRange === 'all_time'
+                        ? 'fill-current text-current'
+                        : 'text-[#E8C77A] fill-[#E8C77A]/30'
+                    }`}
+                  />
+                  <span>All Time</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -1087,6 +1110,34 @@ export const TrackList: React.FC<TrackListProps> = ({
                       <div
                         data-track-row="true"
                         data-track-id={track.id}
+                        role="row"
+                        tabIndex={0}
+                        aria-selected={isSelected}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            playTrack(track, displayTracks, playlistId);
+                          } else if (e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            toggleTrackSelection(track.id);
+                          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const nextIdx = e.key === 'ArrowDown' ? idx + 1 : idx - 1;
+                            if (nextIdx >= 0 && nextIdx < displayTracks.length) {
+                              const nextId = displayTracks[nextIdx].id;
+                              rowVirtualizer.scrollToIndex(nextIdx, { align: 'auto' });
+                              requestAnimationFrame(() => {
+                                const el = listRef.current?.querySelector(
+                                  `[data-track-id="${CSS.escape(nextId)}"]`
+                                ) as HTMLElement | null;
+                                el?.focus();
+                              });
+                            }
+                          }
+                        }}
                         onClick={(e) => handleRowClick(e, track, idx)}
                       onDoubleClick={(e) => {
                         e.stopPropagation();
@@ -1103,7 +1154,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                           : 'grid-cols-[40px_minmax(0,1fr)_80px_40px] md:grid-cols-[40px_minmax(0,2.5fr)_minmax(0,1.5fr)_80px_40px]'
                       } items-center px-3 ${
                         matchingSnippet ? 'min-h-[66px] py-2' : 'h-[46px] py-1'
-                      } rounded-xl transition-all duration-150 cursor-pointer ${
+                      } rounded-xl transition-all duration-150 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]/60 ${
                         flashingTrackId === track.id ? 'animate-row-flash' : ''
                       } ${
                         isSelected
@@ -1340,6 +1391,12 @@ export const TrackList: React.FC<TrackListProps> = ({
                                 <span>On Repeat</span>
                               </span>
                             )}
+                            {isTopTracksView && track.stats?.isTrending && !track.stats?.isOnRepeat && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#E8C77A]/15 text-[#E8C77A] border border-[#E8C77A]/30 text-[9px] font-semibold shrink-0 shadow-sm">
+                                <Sparkles className="w-2.5 h-2.5 text-[#E8C77A]" />
+                                <span>Hot</span>
+                              </span>
+                            )}
                           </div>
                           <span className="text-[11px] text-[#8E8A98] group-hover:text-[#A9A5B3] truncate transition-colors">
                             {track.artist}
@@ -1372,6 +1429,14 @@ export const TrackList: React.FC<TrackListProps> = ({
                             <span className="text-[#777381]">
                               {formatListeningTime(track.stats.totalListenDuration)}
                             </span>
+                            {track.stats.completionRate > 0 && (
+                              <>
+                                <span className="text-[#555260]">•</span>
+                                <span className="text-[var(--accent)] font-medium">
+                                  {track.stats.completionRate}%
+                                </span>
+                              </>
+                            )}
                           </div>
                         ) : (
                           track.album
@@ -2006,14 +2071,16 @@ export const TrackList: React.FC<TrackListProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const albumName = resolveTrackAlbumName(contextMenu.track);
-                        const albumTracks = tracks.filter((t) => resolveTrackAlbumName(t).toLowerCase() === albumName.toLowerCase());
-                        const albumColor = getTrackColor(albumName, contextMenu.track.artist || 'Album');
+                        const albumGroup = findAlbumGroupForTrack(tracks, contextMenu.track);
+                        const albumName = albumGroup?.name || resolveTrackAlbumName(contextMenu.track);
+                        const albumTracks = albumGroup?.tracks || [contextMenu.track];
+                        const albumColor = getTrackColor(albumName, albumGroup?.artist || contextMenu.track.artist || 'Album');
                         createPlaylist(
                           albumName,
-                          `Album • ${albumTracks.length} tracks`,
+                          `${albumGroup?.releaseType || 'Album'} by ${albumGroup?.artist || contextMenu.track.artist} • ${albumTracks.length} tracks`,
                           albumTracks.map((t) => t.id),
-                          albumColor.bg
+                          albumColor.bg,
+                          albumGroup?.coverArt
                         );
                         setContextMenu(null);
                       }}

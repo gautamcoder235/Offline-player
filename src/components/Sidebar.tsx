@@ -27,7 +27,7 @@ import {
 import { DeletePlaylistModal } from './DeletePlaylistModal';
 import { EditPlaylistModal } from './EditPlaylistModal';
 import { getArtistPlaylistTrackIds } from '../utils/artistUtils';
-import { resolveTrackAlbumName } from '../utils/albumUtils';
+import { groupTracksIntoAlbums } from '../utils/albumUtils';
 
 interface SidebarProps {
   currentView: ViewMode;
@@ -142,12 +142,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
     let randomTrackIds: string[] = [];
     let playlistDesc: string | undefined = undefined;
+    let playlistCoverArt: string | null | undefined = undefined;
 
     if (trimmed) {
-      const albumTracks = tracks.filter((t) => resolveTrackAlbumName(t).toLowerCase() === trimmed.toLowerCase());
-      if (albumTracks.length > 0) {
-        randomTrackIds = albumTracks.map((t) => t.id);
-        playlistDesc = `Album • ${albumTracks.length} tracks`;
+      const matchedAlbum = groupTracksIntoAlbums(tracks).find(
+        (a) => a.name.toLowerCase() === trimmed.toLowerCase()
+      );
+      if (matchedAlbum && matchedAlbum.tracks.length > 0) {
+        randomTrackIds = matchedAlbum.tracks.map((t) => t.id);
+        playlistDesc = `${matchedAlbum.releaseType} by ${matchedAlbum.artist} • ${matchedAlbum.tracks.length} tracks`;
+        playlistCoverArt = matchedAlbum.coverArt;
       } else {
         const artistTrackIds = getArtistPlaylistTrackIds(tracks, trimmed);
         if (artistTrackIds.length > 0) {
@@ -160,7 +164,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       playlistDesc = 'Curated random mix';
     }
 
-    const newPl = createPlaylist(finalName, playlistDesc, randomTrackIds, randomColor);
+    const newPl = createPlaylist(finalName, playlistDesc, randomTrackIds, randomColor, playlistCoverArt);
     setNewPlaylistName('');
     setIsCreatingPlaylist(false);
     if (newPl?.id) {

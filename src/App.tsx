@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useMemo, useEffect, useRef } from 'react';
 import { AnimatePresence, motion, Variants } from 'framer-motion';
 import { listen } from '@tauri-apps/api/event';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
@@ -7,13 +7,6 @@ import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { PlayerBar } from './components/PlayerBar';
 import { TrackList } from './components/TrackList';
-import { DownloaderView } from './components/DownloaderView';
-import { OnlineSearchView } from './components/OnlineSearchView';
-import { LyricsView } from './components/LyricsView';
-import { SettingsView } from './components/SettingsView';
-import { PlaylistsView } from './components/PlaylistsView';
-import { EqualizerModal } from './components/EqualizerModal';
-import { VisualizerView } from './components/VisualizerView';
 import { QueueDrawer } from './components/QueueDrawer';
 import { ToastNotification } from './components/ToastNotification';
 import { AmbientGlow } from './components/AmbientGlow';
@@ -30,6 +23,34 @@ import { TitleBar } from './components/TitleBar';
 import { TrayPopup } from './components/TrayPopup';
 import { AlbumsView } from './components/AlbumsView';
 import { ArtistsView } from './components/ArtistsView';
+
+const DownloaderView = React.lazy(() =>
+  import('./components/DownloaderView').then((m) => ({ default: m.DownloaderView }))
+);
+const OnlineSearchView = React.lazy(() =>
+  import('./components/OnlineSearchView').then((m) => ({ default: m.OnlineSearchView }))
+);
+const LyricsView = React.lazy(() =>
+  import('./components/LyricsView').then((m) => ({ default: m.LyricsView }))
+);
+const SettingsView = React.lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const PlaylistsView = React.lazy(() =>
+  import('./components/PlaylistsView').then((m) => ({ default: m.PlaylistsView }))
+);
+const EqualizerModal = React.lazy(() =>
+  import('./components/EqualizerModal').then((m) => ({ default: m.EqualizerModal }))
+);
+const VisualizerView = React.lazy(() =>
+  import('./components/VisualizerView').then((m) => ({ default: m.VisualizerView }))
+);
+
+const ViewFallback: React.FC = () => (
+  <div className="flex-1 flex items-center justify-center text-xs text-[#777381]">
+    <div className="w-5 h-5 rounded-full border-2 border-[var(--accent)] border-t-transparent animate-spin" />
+  </div>
+);
 
 const VIEW_INDEX_MAP: Record<string, number> = {
   songs: 0,
@@ -141,7 +162,7 @@ const MainApp: React.FC = () => {
     const setupDragDrop = async () => {
       try {
         const appWindow = getCurrentWebviewWindow();
-        unlisten = await appWindow.onDragDropEvent(async (event) => {
+        const u = await appWindow.onDragDropEvent(async (event) => {
           if (event.payload.type === 'enter' || event.payload.type === 'over') {
             setIsDraggingOver(true);
           } else if (event.payload.type === 'leave') {
@@ -159,14 +180,21 @@ const MainApp: React.FC = () => {
             }
           }
         });
+        if (!isMounted) {
+          u();
+        } else {
+          unlisten = u;
+        }
       } catch (err) {
         console.warn('Drag and drop listener registration skipped or failed:', err);
       }
     };
 
+    let isMounted = true;
     setupDragDrop();
 
     return () => {
+      isMounted = false;
       if (unlisten) unlisten();
     };
   }, [addDroppedTracks]);
@@ -177,7 +205,7 @@ const MainApp: React.FC = () => {
 
   useEffect(() => {
     const handleResize = () => {
-      if (window.innerWidth < 768) {
+      if (window.innerWidth < 900) {
         setIsSidebarCollapsed(true);
       }
     };
@@ -275,22 +303,30 @@ const MainApp: React.FC = () => {
     return () => window.removeEventListener('locate-current-track', handleLocateCurrentTrack);
   }, [currentTrack, playingPlaylistId, playlists]);
 
-  // Listen for Tray context menu navigation events
+  const createPlaylistRef = useRef(createPlaylist);
+  createPlaylistRef.current = createPlaylist;
+  const playlistsLengthRef = useRef(playlists.length);
+  playlistsLengthRef.current = playlists.length;
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+
+  // Listen for Tray context menu navigation events (mounted once, leak-free)
   useEffect(() => {
+    let isMounted = true;
     let unlistenOpenView: (() => void) | undefined;
     let unlistenOpenPlaylist: (() => void) | undefined;
     let unlistenNewPlaylist: (() => void) | undefined;
 
     const setupTrayNavigation = async () => {
-      unlistenOpenView = await listen<ViewMode>('tray://open-view', (event) => {
+      const u1 = await listen<ViewMode>('tray://open-view', (event) => {
         setSelectedPlaylistId(null);
         setCurrentView(event.payload);
       });
-      unlistenOpenPlaylist = await listen<string>('tray://open-playlist', (event) => {
+      const u2 = await listen<string>('tray://open-playlist', (event) => {
         setSelectedPlaylistId(event.payload);
         setCurrentView('playlist_detail');
       });
-      unlistenNewPlaylist = await listen('tray://new-playlist', () => {
+      const u3 = await listen('tray://new-playlist', () => {
         const pool = [
           'Late Night Chill',
           'Neon Vibes',
@@ -302,25 +338,37 @@ const MainApp: React.FC = () => {
           'Midnight Grooves',
         ];
         const colors = ['#19E6A0', '#E8C77A', '#7F5AF0', '#2CB67D', '#FF667A', '#3B82F6'];
-        const randomName = pool[Math.floor(Math.random() * pool.length)] + ` #${playlists.length + 1}`;
+        const randomName = pool[Math.floor(Math.random() * pool.length)] + ` #${playlistsLengthRef.current + 1}`;
         const randomColor = colors[Math.floor(Math.random() * colors.length)];
-        const randomTracks = tracks.slice(0, Math.min(5, tracks.length)).map((t) => t.id);
-        const newPl = createPlaylist(randomName, 'Curated random mix', randomTracks, randomColor);
+        const currentList = tracksRef.current;
+        const randomTracks = currentList.slice(0, Math.min(5, currentList.length)).map((t) => t.id);
+        const newPl = createPlaylistRef.current(randomName, 'Curated random mix', randomTracks, randomColor);
         if (newPl?.id) {
           setSelectedPlaylistId(newPl.id);
           setCurrentView('playlist_detail');
         }
       });
+
+      if (!isMounted) {
+        u1();
+        u2();
+        u3();
+      } else {
+        unlistenOpenView = u1;
+        unlistenOpenPlaylist = u2;
+        unlistenNewPlaylist = u3;
+      }
     };
 
     setupTrayNavigation();
 
     return () => {
+      isMounted = false;
       if (unlistenOpenView) unlistenOpenView();
       if (unlistenOpenPlaylist) unlistenOpenPlaylist();
       if (unlistenNewPlaylist) unlistenNewPlaylist();
     };
-  }, [createPlaylist, playlists.length, tracks]);
+  }, []);
 
   // Filtered tracks based on search query & category (with lyrics matching and ranking)
   const filteredTracks = useMemo(() => {
@@ -525,7 +573,9 @@ const MainApp: React.FC = () => {
                 exit="exit"
                 className="flex-1 overflow-hidden flex flex-col will-change-[transform,opacity,filter]"
               >
-                {renderMainContent()}
+                <Suspense fallback={<ViewFallback />}>
+                  {renderMainContent()}
+                </Suspense>
               </motion.div>
             </AnimatePresence>
           </div>
@@ -541,7 +591,9 @@ const MainApp: React.FC = () => {
       />
 
       {/* Modals & Overlays */}
-      <EqualizerModal isOpen={isEqualizerOpen} onClose={() => setIsEqualizerOpen(false)} />
+      <Suspense fallback={null}>
+        <EqualizerModal isOpen={isEqualizerOpen} onClose={() => setIsEqualizerOpen(false)} />
+      </Suspense>
       <QueueDrawer isOpen={isQueueOpen} onClose={() => setIsQueueOpen(false)} />
       <ToastNotification />
     </div>

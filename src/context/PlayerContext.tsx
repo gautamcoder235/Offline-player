@@ -6,6 +6,7 @@ import { LogicalSize, PhysicalSize } from '@tauri-apps/api/dpi';
 import { Track, RepeatMode, Playlist, ParsedLyrics, ThemeAppearance, AccentColor, SmartPlaybackSettings, AudioSessionInfo, SmartPlaybackStatus } from '../types';
 
 import { audioEngine, EQUALIZER_PRESETS } from '../services/audioEngine';
+import { setPlaybackProgress, subscribePlaybackProgress, getPlaybackProgress } from '../services/progressStore';
 import { parseLrcLyrics } from '../utils/helpers';
 import { generateM3U8, parseM3U8, downloadBlob } from '../utils/m3u';
 import {
@@ -14,6 +15,7 @@ import {
   TopTracksTimeRange,
   rankTopTracks,
   pruneEvents,
+  mergePlayEvents,
 } from '../utils/affinityEngine';
 
 interface ToastInfo {
@@ -62,7 +64,7 @@ interface PlayerContextType {
   removeFromQueue: (index: number) => void;
   moveQueueItem: (fromIndex: number, toIndex: number) => void;
   clearQueue: () => void;
-  createPlaylist: (name: string, description?: string, initialTrackIds?: string[], coverColor?: string) => Playlist;
+  createPlaylist: (name: string, description?: string, initialTrackIds?: string[], coverColor?: string, coverArt?: string | null) => Playlist;
   updatePlaylist: (id: string, updates: Partial<Pick<Playlist, 'name' | 'description' | 'coverColor' | 'cover_art'>>) => void;
   deletePlaylist: (id: string) => void;
   addTrackToPlaylist: (playlistId: string, trackId: string) => void;
@@ -286,7 +288,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [topTracksTimeRange, setTopTracksTimeRangeState] = useState<TopTracksTimeRange>(() => {
     try {
       const saved = localStorage.getItem('offline_player_top_time_range');
-      if (saved === 'short_term' || saved === 'medium_term' || saved === 'all_time') {
+      if (saved === 'trending' || saved === 'short_term' || saved === 'medium_term' || saved === 'all_time') {
         return saved;
       }
       return 'all_time';
@@ -322,7 +324,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     activeListeningSessionRef.current = null;
 
     const dur = Math.round(session.accumulatedSeconds);
-    if (dur < 5) return; // Discard rapid clicks / immediate skips (< 5s)
+    if (dur < 2) return; // Discard accidental sub-2s clicks, keep 2s-14s skip signals
 
     const isFullyCompleted = completed || (session.trackDuration > 0 && dur / session.trackDuration >= 0.8);
 
@@ -666,51 +668,48 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     try {
       const appWindow = getCurrentWindow();
       if (!isMiniPlayer) {
-        // Entering Mini Player mode
-        const wasMaximized = await appWindow.isMaximized();
-        if (wasMaximized) {
-          await appWindow.unmaximize();
-        }
         const currentSize = await appWindow.innerSize();
         previousSizeRef.current = currentSize;
 
-        // 1. Lower min size so window can shrink to fixed 400x250
-        await appWindow.setMinSize(new LogicalSize(400, 250));
-        await appWindow.setMaxSize(new LogicalSize(400, 250));
+        try {
+          await invoke('set_mini_player_mode', { enable: true });
+        } catch {
+          const wasMaximized = await appWindow.isMaximized();
+          if (wasMaximized) await appWindow.unmaximize();
+          await appWindow.setMinSize(new LogicalSize(400, 250));
+          await appWindow.setMaxSize(new LogicalSize(400, 250));
+          await appWindow.setSize(new LogicalSize(400, 250));
+          await appWindow.setResizable(false);
+          await appWindow.setAlwaysOnTop(true);
+        }
 
-        // 2. Set exact fixed dimensions
-        await appWindow.setSize(new LogicalSize(400, 250));
-
-        // 3. Make mini player size fixed
-        await appWindow.setResizable(false);
-
-        // 4. Set always on top
-        await appWindow.setAlwaysOnTop(true);
         setIsAlwaysOnTop(true);
-
         setIsMiniPlayer(true);
         if (typeof document !== 'undefined') {
           document.body.classList.add('mini-player-active');
         }
       } else {
-        // Restoring Full Player
-        await appWindow.setAlwaysOnTop(false);
         setIsAlwaysOnTop(false);
+        const restoreW = previousSizeRef.current?.width || 1280;
+        const restoreH = previousSizeRef.current?.height || 840;
 
-        // Remove max size constraint
-        await appWindow.setMaxSize(null);
-
-        // Restore minimum size of full app (1150 x 750)
-        await appWindow.setMinSize(new LogicalSize(1150, 750));
-
-        // Re-enable resizing
-        await appWindow.setResizable(true);
-
-        // Restore previous dimensions
-        if (previousSizeRef.current) {
-          await appWindow.setSize(previousSizeRef.current);
-        } else {
-          await appWindow.setSize(new LogicalSize(1280, 840));
+        try {
+          const scale = await appWindow.scaleFactor();
+          await invoke('set_mini_player_mode', {
+            enable: false,
+            restoreWidth: Math.round(restoreW / (scale || 1)),
+            restoreHeight: Math.round(restoreH / (scale || 1)),
+          });
+        } catch {
+          await appWindow.setAlwaysOnTop(false);
+          await appWindow.setMaxSize(null);
+          await appWindow.setMinSize(new LogicalSize(960, 640));
+          await appWindow.setResizable(true);
+          if (previousSizeRef.current) {
+            await appWindow.setSize(previousSizeRef.current);
+          } else {
+            await appWindow.setSize(new LogicalSize(1280, 840));
+          }
         }
 
         setIsMiniPlayer(false);
@@ -759,10 +758,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   shuffleRef.current = shuffle;
   const tracksRef = useRef(tracks);
   tracksRef.current = tracks;
-  const currentTimeRef = useRef(currentTime);
-  currentTimeRef.current = currentTime;
-  const durationRef = useRef(duration);
-  durationRef.current = duration;
+  const currentTimeRef = useRef(savedLastPlayed?.currentTime || 0);
+  const durationRef = useRef(savedLastPlayed?.duration || savedLastPlayed?.track?.duration || 0);
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
   const isMutedRef = useRef(isMuted);
@@ -802,13 +799,75 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
-  // Save liked & playlists to localStorage
+  const isSqliteHydratedRef = useRef(false);
+
+  // Hydrate likedTrackIds & playlists from SQLite (with one-time migration from localStorage)
   useEffect(() => {
-    localStorage.setItem('offline_player_liked', JSON.stringify([...likedTrackIds]));
+    let active = true;
+    const hydrateFromSqlite = async () => {
+      try {
+        const [dbLiked, dbPlaylistsJson] = await Promise.all([
+          invoke<string[]>('db_get_liked_tracks').catch(() => [] as string[]),
+          invoke<string | null>('db_get_kv', { key: 'playlists_v1' }).catch(() => null),
+        ]);
+
+        if (!active) return;
+
+        if (Array.isArray(dbLiked) && dbLiked.length > 0) {
+          setLikedTrackIds(new Set(dbLiked));
+        } else {
+          // One-time migration from localStorage if SQLite is empty
+          const localLiked = [...likedTrackIds];
+          if (localLiked.length > 0) {
+            invoke('db_sync_liked_tracks', { trackIds: localLiked }).catch(() => {});
+          }
+        }
+
+        if (dbPlaylistsJson) {
+          try {
+            const parsed = JSON.parse(dbPlaylistsJson);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              setPlaylists(parsed);
+            }
+          } catch {}
+        } else if (playlists.length > 0) {
+          invoke('db_set_kv', { key: 'playlists_v1', value: JSON.stringify(playlists) }).catch(() => {});
+        }
+      } finally {
+        if (active) isSqliteHydratedRef.current = true;
+      }
+    };
+
+    hydrateFromSqlite();
+    setPlaybackProgress(savedLastPlayed?.currentTime || 0, savedLastPlayed?.duration || savedLastPlayed?.track?.duration || 0);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Sync liked tracks to SQLite + localStorage fallback
+  useEffect(() => {
+    const arr = [...likedTrackIds];
+    try {
+      localStorage.setItem('offline_player_liked', JSON.stringify(arr));
+    } catch {}
+    if (!isSqliteHydratedRef.current) return;
+    const t = setTimeout(() => {
+      invoke('db_sync_liked_tracks', { trackIds: arr }).catch(() => {});
+    }, 300);
+    return () => clearTimeout(t);
   }, [likedTrackIds]);
 
+  // Sync playlists to SQLite + localStorage fallback
   useEffect(() => {
-    localStorage.setItem('offline_player_playlists', JSON.stringify(playlists));
+    try {
+      localStorage.setItem('offline_player_playlists', JSON.stringify(playlists));
+    } catch {}
+    if (!isSqliteHydratedRef.current) return;
+    const t = setTimeout(() => {
+      invoke('db_set_kv', { key: 'playlists_v1', value: JSON.stringify(playlists) }).catch(() => {});
+    }, 300);
+    return () => clearTimeout(t);
   }, [playlists]);
 
   useEffect(() => {
@@ -823,17 +882,38 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     localStorage.setItem('offline_player_repeat', repeatMode);
   }, [repeatMode]);
 
-  // Save lightweight tracks index to localStorage for frame-1 instant hydration
+  // Debounced / idle-scheduled lightweight tracks index persistence (avoids blocking main thread)
   useEffect(() => {
-    if (tracks.length > 0) {
-      try {
-        // Strip heavy text fields (like lyrics) to prevent exceeding localStorage 5MB quota
-        const lightweight = tracks.map(({ lyrics, ...rest }) => rest);
-        localStorage.setItem('offline_player_track_index', JSON.stringify(lightweight));
-      } catch (e) {
-        console.warn('Failed to save track index to localStorage:', e);
+    if (tracks.length === 0) return;
+    let cancelled = false;
+    let idleHandle: number | null = null;
+    const timer = setTimeout(() => {
+      const writeIndex = () => {
+        if (cancelled) return;
+        try {
+          const lightweight = tracks.map(({ lyrics, ...rest }) => rest);
+          localStorage.setItem('offline_player_track_index', JSON.stringify(lightweight));
+        } catch (e) {
+          console.warn('Failed to save track index to localStorage:', e);
+        }
+      };
+
+      const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      if (typeof ric === 'function') {
+        idleHandle = ric(writeIndex, { timeout: 2000 });
+      } else {
+        writeIndex();
       }
-    }
+    }, 900);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+      if (idleHandle !== null && typeof cic === 'function') {
+        cic(idleHandle);
+      }
+    };
   }, [tracks]);
 
   // Set initial volume in audio engine
@@ -962,6 +1042,40 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 setDuration(found.duration);
               }
             }
+          }
+
+          // Hydrate durable play_history from SQLite so Top/Hot Tracks survive localStorage limits
+          try {
+            const dbHistory = await invoke<Array<{
+              id: string;
+              track_id: string;
+              timestamp: number;
+              duration_played: number;
+              completed: boolean;
+              was_replay: boolean;
+            }>>('db_get_play_history', { limit: 5000 });
+
+            if (!isCancelled && Array.isArray(dbHistory) && dbHistory.length > 0) {
+              const durationMap = new Map(scannedTracks.map((t) => [t.id, t.duration || 0]));
+              const mappedDbEvents: PlayEvent[] = dbHistory.map((r) => ({
+                id: r.id,
+                trackId: r.track_id,
+                timestamp: r.timestamp,
+                durationPlayed: r.duration_played,
+                trackDuration: durationMap.get(r.track_id) || 0,
+                completed: r.completed,
+                wasReplay: r.was_replay,
+              }));
+              setPlayEvents((prev) => {
+                const merged = mergePlayEvents(prev, mappedDbEvents);
+                try {
+                  localStorage.setItem('offline_player_play_events', JSON.stringify(merged));
+                } catch {}
+                return merged;
+              });
+            }
+          } catch (historyErr) {
+            console.warn('Could not hydrate play history from SQLite:', historyErr);
           }
         }
       } catch (e) {
@@ -1115,22 +1229,28 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [fetchLyrics, savedLastPlayed]);
 
-  // Update active lyric line based on currentTime
+  // Update active lyric line ONLY when the active line index actually changes
   useEffect(() => {
     if (!currentLyrics || !currentLyrics.isSynced || currentLyrics.lines.length === 0) {
+      setActiveLyricIndex(-1);
       return;
     }
     const lines = currentLyrics.lines;
-    let activeIdx = -1;
-    for (let i = 0; i < lines.length; i++) {
-      if (currentTime >= lines[i].time - 0.25) {
-        activeIdx = i;
-      } else {
-        break;
+    const syncLine = () => {
+      const t = getPlaybackProgress().currentTime;
+      let activeIdx = -1;
+      for (let i = 0; i < lines.length; i++) {
+        if (t >= lines[i].time - 0.25) {
+          activeIdx = i;
+        } else {
+          break;
+        }
       }
-    }
-    setActiveLyricIndex(activeIdx);
-  }, [currentTime, currentLyrics]);
+      setActiveLyricIndex((prev) => (prev === activeIdx ? prev : activeIdx));
+    };
+    syncLine();
+    return subscribePlaybackProgress(syncLine);
+  }, [currentLyrics]);
 
   const resolveSessionStreamUrl = useCallback(async (track: Track): Promise<string> => {
     const existing = track.stream_url;
@@ -1198,17 +1318,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setCurrentTrack(trackToPlay);
       setDuration(trackToPlay.duration || 0);
       setCurrentTime(0);
+      currentTimeRef.current = 0;
+      durationRef.current = trackToPlay.duration || 0;
+      setPlaybackProgress(0, trackToPlay.duration || 0);
       hasCountedCurrentPlayRef.current = false;
       saveLastPlayed(trackToPlay, 0, trackToPlay.duration || 0);
 
       finalizeListeningSession(false);
 
+      const nowMs = Date.now();
       const recent = recentReplayHistoryRef.current;
-      const lastPlay = recent[recent.length - 1];
-      const wasReplay = Boolean(
-        lastPlay && lastPlay.trackId === trackToPlay.id && Date.now() - lastPlay.timestamp < 15 * 60 * 1000
+      const wasReplay = recent.some(
+        (entry) => entry.trackId === trackToPlay.id && nowMs - entry.timestamp < 15 * 60 * 1000
       );
-      recent.push({ trackId: trackToPlay.id, timestamp: Date.now() });
+      recent.push({ trackId: trackToPlay.id, timestamp: nowMs });
       if (recent.length > 25) recent.shift();
 
       activeListeningSessionRef.current = {
@@ -1369,17 +1492,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setCurrentTrack(trackToPlay);
       setDuration(trackToPlay.duration || 0);
       setCurrentTime(0);
+      currentTimeRef.current = 0;
+      durationRef.current = trackToPlay.duration || 0;
+      setPlaybackProgress(0, trackToPlay.duration || 0);
       hasCountedCurrentPlayRef.current = false;
       saveLastPlayed(trackToPlay, 0, trackToPlay.duration || 0);
 
       finalizeListeningSession(false);
 
+      const nowMs = Date.now();
       const recent = recentReplayHistoryRef.current;
-      const lastPlay = recent[recent.length - 1];
-      const wasReplay = Boolean(
-        lastPlay && lastPlay.trackId === trackToPlay.id && Date.now() - lastPlay.timestamp < 15 * 60 * 1000
+      const wasReplay = recent.some(
+        (entry) => entry.trackId === trackToPlay.id && nowMs - entry.timestamp < 15 * 60 * 1000
       );
-      recent.push({ trackId: trackToPlay.id, timestamp: Date.now() });
+      recent.push({ trackId: trackToPlay.id, timestamp: nowMs });
       if (recent.length > 25) recent.shift();
 
       activeListeningSessionRef.current = {
@@ -1578,7 +1704,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     invoke('report_user_playback_action', { action: 'TrackChange' }).catch(console.warn);
     if (currentTimeRef.current > 3) {
       audioEngine.seek(0);
-      setCurrentTime(0);
+      currentTimeRef.current = 0;
+      setPlaybackProgress(0);
       if (currentTrackRef.current) {
         saveLastPlayed(currentTrackRef.current, 0, durationRef.current);
       }
@@ -1611,8 +1738,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (now - lastTime >= 250 || cTime === 0) {
         lastTime = now;
-        setCurrentTime(cTime);
-        if (effectiveDur > 0) setDuration(effectiveDur);
+        currentTimeRef.current = cTime;
+        if (effectiveDur > 0) {
+          durationRef.current = effectiveDur;
+        }
+        setPlaybackProgress(cTime, effectiveDur > 0 ? effectiveDur : undefined);
       }
       if (now - lastPersistTime >= 5000) {
         lastPersistTime = now;
@@ -1720,6 +1850,21 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       const mode = repeatModeRef.current;
       if (mode === 'one') {
+        hasCountedCurrentPlayRef.current = false;
+        if (currentTrackRef.current) {
+          const loopNow = Date.now();
+          const loopedTrack = currentTrackRef.current;
+          recentReplayHistoryRef.current.push({ trackId: loopedTrack.id, timestamp: loopNow });
+          if (recentReplayHistoryRef.current.length > 25) recentReplayHistoryRef.current.shift();
+          activeListeningSessionRef.current = {
+            trackId: loopedTrack.id,
+            trackDuration: loopedTrack.duration || durationRef.current || 0,
+            startTime: loopNow,
+            accumulatedSeconds: 0,
+            lastTick: loopNow,
+            wasReplay: true,
+          };
+        }
         audioEngine.seek(0);
         audioEngine.play().then((started) => {
           setIsPlaying(started);
@@ -1731,15 +1876,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     };
 
-    audioEngine.onError = () => {
+    audioEngine.onError = (err) => {
       setIsPlaying(false);
       const cur = currentTrackRef.current;
       if (cur && !cur.file_path) {
         const cacheKey = `${cur.artist.trim().toLowerCase()} - ${cur.title.trim().toLowerCase()}`;
         ONLINE_STREAM_CACHE.delete(cacheKey);
       }
+      showToast('Playback Error', err || (cur ? `Failed to play "${cur.title}"` : 'Audio playback error'));
     };
-  }, [handleNextTrack, saveLastPlayed]);
+  }, [handleNextTrack, saveLastPlayed, showToast]);
 
   const togglePlay = useCallback(async () => {
     const track = currentTrackRef.current;
@@ -1878,7 +2024,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const seekTo = useCallback((time: number) => {
     audioEngine.seek(time);
-    setCurrentTime(time);
+    currentTimeRef.current = time;
+    setPlaybackProgress(time);
 
     // If seeking past preview length on an online track, prioritize loading full stream!
     if (currentTrackRef.current?.is_online && audioEngine.getActiveDeckDuration() <= 35 && time > 28) {
@@ -1998,6 +2145,69 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (unlistenRepeat) unlistenRepeat();
     };
   }, []);
+
+  // Filesystem Auto-Watch, Audio Device Hot-Swap, & Single-Instance File Launch listeners
+  useEffect(() => {
+    let isMounted = true;
+    let unlistenFs: (() => void) | undefined;
+    let unlistenDevice: (() => void) | undefined;
+    let unlistenSingleInstance: (() => void) | undefined;
+    let fsDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const setupSystemListeners = async () => {
+      const uFs = await listen('library://files-changed', () => {
+        if (fsDebounceTimer) clearTimeout(fsDebounceTimer);
+        fsDebounceTimer = setTimeout(() => {
+          refreshLibrary().catch(() => {});
+        }, 600);
+      });
+
+      const uDev = await listen('audio-device-changed', async () => {
+        try {
+          await audioEngine.refreshAudioSink();
+          showToast('Audio Device Updated', 'Output device reconnected');
+        } catch {}
+      });
+
+      const uSingle = await listen<string[]>('single-instance-files', async (event) => {
+        const paths = event.payload;
+        if (!paths || paths.length === 0) return;
+        try {
+          const imported = await invoke<Track[]>('handle_dropped_paths', { paths });
+          if (imported && imported.length > 0) {
+            setTracks((prev) => {
+              const existingIds = new Set(prev.map((t) => t.id));
+              const fresh = imported.filter((d) => !existingIds.has(d.id));
+              return [...fresh, ...prev];
+            });
+            playTrack(imported[0], imported);
+          }
+        } catch (err) {
+          console.warn('Failed to open files from second instance:', err);
+        }
+      });
+
+      if (!isMounted) {
+        uFs();
+        uDev();
+        uSingle();
+      } else {
+        unlistenFs = uFs;
+        unlistenDevice = uDev;
+        unlistenSingleInstance = uSingle;
+      }
+    };
+
+    setupSystemListeners();
+
+    return () => {
+      isMounted = false;
+      if (fsDebounceTimer) clearTimeout(fsDebounceTimer);
+      if (unlistenFs) unlistenFs();
+      if (unlistenDevice) unlistenDevice();
+      if (unlistenSingleInstance) unlistenSingleInstance();
+    };
+  }, [playTrack, refreshLibrary, showToast]);
 
   const refreshSmartPlaybackStatus = useCallback(async () => {
     try {
@@ -2206,7 +2416,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setQueue([]);
   }, []);
 
-  const createPlaylist = useCallback((name: string, description?: string, initialTrackIds?: string[], coverColor?: string): Playlist => {
+  const createPlaylist = useCallback((name: string, description?: string, initialTrackIds?: string[], coverColor?: string, coverArt?: string | null): Playlist => {
     const newPl: Playlist = {
       id: Date.now().toString(),
       name,
@@ -2214,6 +2424,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       track_ids: initialTrackIds || [],
       createdAt: Date.now(),
       coverColor,
+      ...(coverArt ? { cover_art: coverArt } : {}),
     };
     setPlaylists((prev) => [...prev, newPl]);
     showToast('Playlist Created', name);
@@ -2465,8 +2676,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         artist: currentTrack.artist,
         album: currentTrack.album || 'Unknown Album',
         isPlaying,
-        duration: duration || currentTrack.duration || 0,
-        position: currentTime || 0,
+        duration: durationRef.current || currentTrack.duration || 0,
+        position: currentTimeRef.current || 0,
       }).catch(() => {});
     } else {
       invoke('clear_discord_status').catch(() => {});

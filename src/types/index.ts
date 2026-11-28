@@ -85,9 +85,16 @@ export interface EqualizerPreset {
   gains: [number, number, number, number, number]; // 60Hz, 250Hz, 1kHz, 4kHz, 14kHz
 }
 
+export interface LyricWord {
+  time: number; // word start time in seconds
+  endTime?: number; // word end time in seconds
+  text: string;
+}
+
 export interface LyricLine {
   time: number; // in seconds
   text: string;
+  words?: LyricWord[];
 }
 
 export interface ParsedLyrics {

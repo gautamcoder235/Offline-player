@@ -1,7 +1,24 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Mic2, Edit3, Check, Disc3 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Mic2, Edit3, Check, Disc3, Sparkles } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { usePlaybackProgress } from '../services/progressStore';
 import { getTrackColor } from '../utils/helpers';
+import { LyricLine, LyricWord } from '../types';
+
+function computeLineWords(line: LyricLine, nextLineTime: number): LyricWord[] {
+  if (line.words && line.words.length > 0) {
+    return line.words;
+  }
+  const tokens = line.text.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+  const lineSpan = Math.max(1.2, Math.min(8, nextLineTime - line.time));
+  const step = lineSpan / tokens.length;
+  return tokens.map((word, idx) => ({
+    time: line.time + idx * step,
+    endTime: line.time + (idx + 1) * step,
+    text: word,
+  }));
+}
 
 export const LyricsView: React.FC = () => {
   const {
@@ -13,11 +30,25 @@ export const LyricsView: React.FC = () => {
     saveLyrics,
     coverMap,
   } = usePlayer();
+  const { currentTime } = usePlaybackProgress();
 
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState('');
+  const [karaokeEnabled, setKaraokeEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('offline_player_karaoke_mode') !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const activeLineRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('offline_player_karaoke_mode', String(karaokeEnabled));
+    } catch {}
+  }, [karaokeEnabled]);
 
   // Auto-scroll to active lyric line
   useEffect(() => {
@@ -38,6 +69,18 @@ export const LyricsView: React.FC = () => {
     await saveLyrics(currentTrack, editText);
     setIsEditing(false);
   };
+
+  const linesWithWords = useMemo(() => {
+    if (!currentLyrics?.lines) return [];
+    return currentLyrics.lines.map((line, i) => {
+      const nextTime =
+        i + 1 < currentLyrics.lines.length ? currentLyrics.lines[i + 1].time : line.time + 4;
+      return {
+        ...line,
+        computedWords: currentLyrics.isSynced ? computeLineWords(line, nextTime) : null,
+      };
+    });
+  }, [currentLyrics]);
 
   if (!currentTrack) {
     return (
@@ -75,7 +118,7 @@ export const LyricsView: React.FC = () => {
             <h2 className="text-sm font-bold text-[#F4F2F7] tracking-tight truncate">
               {currentTrack.title}
             </h2>
-            <p className="text-xs text-[var(--accent)] font-medium truncate">
+            <p className="text-xs font-medium truncate" style={{ color: 'var(--song-accent, var(--accent))' }}>
               {currentTrack.artist}
             </p>
           </div>
@@ -83,10 +126,25 @@ export const LyricsView: React.FC = () => {
 
         <div className="flex items-center gap-2 shrink-0">
           {currentLyrics?.isSynced && (
-            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--accent-muted)] text-[var(--accent)] text-[11px] font-medium border border-[var(--accent-border)] shadow-[0_0_10px_var(--accent-glow)]">
-              <Check className="w-3 h-3" />
-              <span>Synced Lyrics</span>
-            </span>
+            <>
+              <button
+                type="button"
+                onClick={() => setKaraokeEnabled((v) => !v)}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
+                  karaokeEnabled
+                    ? 'bg-[var(--accent-muted)] text-[var(--accent)] border-[var(--accent-border)]'
+                    : 'bg-white/[0.04] text-[#8E8A98] border-white/[0.08] hover:text-[#F4F2F7]'
+                }`}
+                title="Toggle word-by-word karaoke highlight"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>{currentLyrics.source === 'karaoke' ? 'Enhanced Karaoke' : 'Word Karaoke'}</span>
+              </button>
+              <span className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--accent-muted)] text-[var(--accent)] text-[11px] font-medium border border-[var(--accent-border)]">
+                <Check className="w-3 h-3" />
+                <span>Synced</span>
+              </span>
+            </>
           )}
 
           {isEditing ? (
@@ -122,16 +180,16 @@ export const LyricsView: React.FC = () => {
         ) : isEditing ? (
           <div className="w-full max-w-2xl h-full flex flex-col gap-2 py-4">
             <p className="text-xs text-[#777381] text-left">
-              Paste or edit standard LRC timestamps (e.g. [00:15.30] lyric line):
+              Paste or edit LRC or word-timed Enhanced LRC (e.g. [00:15.30] &lt;00:15.30&gt;First &lt;00:15.90&gt;word):
             </p>
             <textarea
               value={editText}
               onChange={(e) => setEditText(e.target.value)}
-              placeholder="[00:10.00] First lyric line&#10;[00:14.50] Second lyric line..."
+              placeholder="[00:10.00] First lyric line&#10;[00:14.50] <00:14.50>Word <00:15.00>by <00:15.40>word..."
               className="flex-1 w-full p-4 rounded-xl bg-[#07060A]/80 border border-white/[0.08] font-mono text-xs text-[#F4F2F7] placeholder-[#65616F] focus:outline-none focus:border-[var(--accent)]/50 resize-none"
             />
           </div>
-        ) : !currentLyrics || currentLyrics.lines.length === 0 ? (
+        ) : !currentLyrics || linesWithWords.length === 0 ? (
           <div className="my-auto flex flex-col items-center gap-2 text-[#65616F]">
             <Mic2 className="w-10 h-10 text-[#4B4854]" />
             <p className="text-xs font-medium text-[#AAA6B2]">No lyrics available</p>
@@ -141,8 +199,11 @@ export const LyricsView: React.FC = () => {
           </div>
         ) : (
           <div className="w-full max-w-2xl space-y-5 py-16">
-            {currentLyrics.lines.map((line, idx) => {
+            {linesWithWords.map((line, idx) => {
               const isActive = idx === activeLyricIndex;
+              const useKaraokeWords =
+                karaokeEnabled && isActive && line.computedWords && line.computedWords.length > 0;
+
               return (
                 <div
                   key={`${line.time}-${idx}`}
@@ -150,11 +211,51 @@ export const LyricsView: React.FC = () => {
                   onClick={() => seekTo(line.time)}
                   className={`cursor-pointer transition-all duration-300 transform ${
                     isActive
-                      ? 'text-2xl sm:text-3xl font-bold text-[#F4F2F7] scale-105 opacity-100 drop-shadow-[0_0_24px_rgba(25,230,160,0.45)]'
+                      ? 'text-2xl sm:text-3xl font-bold text-[#F4F2F7] scale-105 opacity-100'
                       : 'text-base sm:text-lg font-medium text-[#65616F] blur-[0.5px] opacity-40 hover:opacity-80 hover:blur-0'
                   }`}
+                  style={
+                    isActive
+                      ? { filter: 'drop-shadow(0 0 22px color-mix(in srgb, var(--song-accent, var(--accent)) 45%, transparent))' }
+                      : undefined
+                  }
                 >
-                  <p className="leading-relaxed">{line.text}</p>
+                  {useKaraokeWords ? (
+                    <p className="leading-relaxed flex flex-wrap justify-center gap-x-2 gap-y-1">
+                      {line.computedWords!.map((word, wIdx) => {
+                        const isWordActive =
+                          currentTime >= word.time - 0.08 &&
+                          (word.endTime === undefined || currentTime < word.endTime + 0.04);
+                        const isWordSung = word.endTime !== undefined && currentTime >= word.endTime + 0.04;
+
+                        return (
+                          <span
+                            key={`${wIdx}-${word.time}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              seekTo(word.time);
+                            }}
+                            className="inline-block transition-all duration-150"
+                            style={{
+                              color: isWordActive
+                                ? 'var(--song-accent, var(--accent))'
+                                : isWordSung
+                                ? '#F4F2F7'
+                                : 'rgba(244, 242, 247, 0.5)',
+                              transform: isWordActive ? 'scale(1.07)' : 'scale(1)',
+                              textShadow: isWordActive
+                                ? '0 0 18px color-mix(in srgb, var(--song-accent, var(--accent)) 65%, transparent)'
+                                : 'none',
+                            }}
+                          >
+                            {word.text}
+                          </span>
+                        );
+                      })}
+                    </p>
+                  ) : (
+                    <p className="leading-relaxed">{line.text}</p>
+                  )}
                 </div>
               );
             })}

@@ -19,6 +19,8 @@ tauri-plugin-opener = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+notify = "6"
 discord-rich-presence = "0.2"
 dirs = "5"
 serde = { version = "1", features = ["derive"] }
@@ -50,6 +52,7 @@ windows = { version = "0.62", features = [
     "Win32_System_ProcessStatus",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_Security",
+    "Win32_UI_Input_KeyboardAndMouse",
 ] }
 
 [profile.release]

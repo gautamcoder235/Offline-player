@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { usePlaybackProgress } from '../services/progressStore';
 import { audioEngine } from '../services/audioEngine';
 import { formatTime } from '../utils/helpers';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -23,8 +24,6 @@ export const MiniPlayer: React.FC = () => {
   const {
     currentTrack,
     isPlaying,
-    currentTime,
-    duration,
     togglePlay,
     nextTrack,
     prevTrack,
@@ -42,6 +41,7 @@ export const MiniPlayer: React.FC = () => {
     cycleRepeat,
     coverMap,
   } = usePlayer();
+  const { currentTime, duration } = usePlaybackProgress();
 
   const progressBarRef = useRef<HTMLDivElement>(null);
   const progressFillRef = useRef<HTMLDivElement>(null);
