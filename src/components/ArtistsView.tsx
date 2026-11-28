@@ -481,10 +481,10 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
                           artist,
                         });
                       }}
-                      className="group p-4 rounded-2xl bg-[#121118]/70 hover:bg-[#181622]/90 border border-white/[0.06] hover:border-[var(--accent-border)] shadow-[0_4px_20px_rgba(0,0,0,0.35)] hover:shadow-[0_8px_30px_var(--accent-glow)] backdrop-blur-xl transition-all duration-300 cursor-pointer flex flex-col items-center text-center gap-3.5 relative"
+                      className="group p-4 rounded-2xl bg-[#141419]/75 hover:bg-[#1A1A22]/95 border border-white/[0.06] hover:border-white/[0.15] shadow-[0_4px_20px_rgba(0,0,0,0.35)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_32px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-[background-color,border-color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer flex flex-col items-center text-center gap-3.5 relative"
                     >
                       {/* Circular Artist Avatar Card */}
-                      <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-[#16151E] border-2 border-white/[0.08] group-hover:border-[var(--accent)] relative shadow-xl transition-all duration-300">
+                      <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-[#141419] ring-2 ring-white/[0.08] group-hover:ring-white/[0.2] relative shadow-xl transition-[box-shadow,border-color] duration-200">
                         {artist.coverArt ? (
                           <img
                             src={artist.coverArt}

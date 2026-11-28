@@ -45,6 +45,12 @@ const EqualizerModal = React.lazy(() =>
 const VisualizerView = React.lazy(() =>
   import('./components/VisualizerView').then((m) => ({ default: m.VisualizerView }))
 );
+const CommandPalette = React.lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
+const TheaterView = React.lazy(() =>
+  import('./components/TheaterView').then((m) => ({ default: m.TheaterView }))
+);
 
 const ViewFallback: React.FC = () => (
   <div className="flex-1 flex items-center justify-center text-xs text-[#777381]">
@@ -78,27 +84,21 @@ const FILTER_INDEX_MAP: Record<string, number> = {
 const tabVariants: Variants = {
   initial: (dir: number) => ({
     opacity: 0,
-    y: dir >= 0 ? 14 : -14,
-    scale: 0.992,
-    filter: 'blur(4px)',
+    y: dir >= 0 ? 8 : -8,
   }),
   animate: {
     opacity: 1,
     y: 0,
-    scale: 1,
-    filter: 'blur(0px)',
     transition: {
-      duration: 0.24,
-      ease: [0.16, 1, 0.3, 1] as [number, number, number, number],
+      duration: 0.16,
+      ease: [0.23, 1, 0.32, 1] as [number, number, number, number],
     },
   },
   exit: (dir: number) => ({
     opacity: 0,
-    y: dir >= 0 ? -10 : 10,
-    scale: 0.995,
-    filter: 'blur(2px)',
+    y: dir >= 0 ? -6 : 6,
     transition: {
-      duration: 0.12,
+      duration: 0.09,
       ease: [0.4, 0, 1, 1] as [number, number, number, number],
     },
   }),
@@ -151,6 +151,7 @@ const MainApp: React.FC = () => {
 
   const [isEqualizerOpen, setIsEqualizerOpen] = useState(false);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
+  const [isTheaterOpen, setIsTheaterOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     return localStorage.getItem('offline_player_sidebar_collapsed') === 'true';
   });
@@ -571,7 +572,7 @@ const MainApp: React.FC = () => {
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="flex-1 overflow-hidden flex flex-col will-change-[transform,opacity,filter]"
+                className="flex-1 overflow-hidden flex flex-col will-change-[transform,opacity]"
               >
                 <Suspense fallback={<ViewFallback />}>
                   {renderMainContent()}
@@ -588,11 +589,24 @@ const MainApp: React.FC = () => {
         isLyricsActive={currentView === 'lyrics'}
         onToggleQueue={() => setIsQueueOpen((prev) => !prev)}
         isQueueActive={isQueueOpen}
+        onToggleTheater={() => setIsTheaterOpen((prev) => !prev)}
+        isTheaterActive={isTheaterOpen}
       />
 
       {/* Modals & Overlays */}
       <Suspense fallback={null}>
         <EqualizerModal isOpen={isEqualizerOpen} onClose={() => setIsEqualizerOpen(false)} />
+        <CommandPalette
+          onNavigateView={(view) => {
+            setSelectedPlaylistId(null);
+            setCurrentView(view);
+          }}
+          onSelectPlaylist={setSelectedPlaylistId}
+          onOpenEqualizer={() => setIsEqualizerOpen(true)}
+          onOpenTheater={() => setIsTheaterOpen(true)}
+          onToggleQueue={() => setIsQueueOpen((prev) => !prev)}
+        />
+        <TheaterView isOpen={isTheaterOpen} onClose={() => setIsTheaterOpen(false)} />
       </Suspense>
       <QueueDrawer isOpen={isQueueOpen} onClose={() => setIsQueueOpen(false)} />
       <ToastNotification />

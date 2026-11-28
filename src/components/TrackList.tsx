@@ -1154,22 +1154,17 @@ export const TrackList: React.FC<TrackListProps> = ({
                           : 'grid-cols-[40px_minmax(0,1fr)_80px_40px] md:grid-cols-[40px_minmax(0,2.5fr)_minmax(0,1.5fr)_80px_40px]'
                       } items-center px-3 ${
                         matchingSnippet ? 'min-h-[66px] py-2' : 'h-[46px] py-1'
-                      } rounded-xl transition-all duration-150 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]/60 ${
+                      } rounded-xl transition-[background-color,border-color,color] duration-150 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]/60 ${
                         flashingTrackId === track.id ? 'animate-row-flash' : ''
                       } ${
                         isSelected
                           ? isCurrent
-                            ? 'bg-[var(--accent-muted)] border border-[var(--accent)] text-[#F4F2F7]'
-                            : 'bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[#F4F2F7]'
+                            ? 'bg-white/[0.08] border border-white/[0.12] border-l-2 border-l-[var(--song-accent,var(--accent))] text-[#F8FAFC] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                            : 'bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[#F8FAFC]'
                           : isCurrent
-                          ? 'bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[#F4F2F7]'
-                          : 'border border-transparent hover:bg-white/[0.04] hover:border-white/[0.06] text-[#8E8A98]'
+                          ? 'bg-white/[0.06] border border-white/[0.08] border-l-2 border-l-[var(--song-accent,var(--accent))] text-[#F8FAFC] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]'
+                          : 'border border-transparent hover:bg-white/[0.04] hover:border-white/[0.06] text-[#94A3B8]'
                       }`}
-                      style={
-                        isSelected || isCurrent
-                          ? { boxShadow: isSelected && isCurrent ? '0 0 14px var(--accent-glow)' : '0 0 10px var(--accent-glow)' }
-                          : undefined
-                      }
                     >
                       {/* Index / Play Button / Checkbox */}
                       <div className="text-center relative">

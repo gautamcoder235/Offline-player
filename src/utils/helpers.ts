@@ -154,3 +154,65 @@ export function parseLrcLyrics(lrcText: string): ParsedLyrics {
     source: 'plain',
   };
 }
+
+/**
+ * Finds the active lyric line index for a playback timestamp using binary search.
+ */
+export function findActiveLyricIndex(
+  lines: LyricLine[],
+  currentTime: number,
+  leadSec: number = 0.08,
+): number {
+  if (lines.length === 0) return -1;
+  const target = currentTime + leadSec;
+  if (target < lines[0].time) return -1;
+
+  let lo = 0;
+  let hi = lines.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lines[mid].time <= target) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return hi;
+}
+
+/**
+ * Returns karaoke word timings for a lyric line, preserving explicit LRC word tags
+ * or synthesizing natural syllable-weighted spans bounded against trailing pauses.
+ */
+export function computeKaraokeWords(line: LyricLine, nextLineTime: number): LyricWord[] {
+  if (line.words && line.words.length > 0) {
+    return line.words;
+  }
+  const tokens = line.text.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+
+  const weights = tokens.map((word) => Math.max(2.2, word.length * 0.65 + 2.0));
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+  const totalChars = tokens.reduce((acc, word) => acc + word.length, 0);
+
+  const gap = nextLineTime > line.time ? nextLineTime - line.time : 4;
+  const fullLineSpan = Math.max(0.8, gap - Math.min(0.45, gap * 0.07));
+  // Follow actual line gap up to 6.5s so melodic lines aren't rushed; cap longer instrumental breaks
+  const span =
+    gap > 6.5
+      ? Math.min(fullLineSpan, Math.max(4.5, Math.min(7.2, totalChars * 0.14 + tokens.length * 0.35)))
+      : fullLineSpan;
+
+  let cursor = line.time;
+  return tokens.map((word, idx) => {
+    const wordDur = (weights[idx] / totalWeight) * span;
+    const start = cursor;
+    const end = cursor + wordDur;
+    cursor = end;
+    return {
+      time: start,
+      endTime: end,
+      text: word,
+    };
+  });
+}

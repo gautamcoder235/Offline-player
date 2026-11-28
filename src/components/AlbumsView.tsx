@@ -433,10 +433,10 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                           album,
                         });
                       }}
-                      className="group relative p-3.5 rounded-2xl bg-[#121118]/70 hover:bg-[#181622]/90 border border-white/[0.06] hover:border-[var(--accent-border)] shadow-[0_4px_20px_rgba(0,0,0,0.35)] hover:shadow-[0_8px_30px_var(--accent-glow)] backdrop-blur-xl transition-all duration-300 cursor-pointer flex flex-col gap-3"
+                      className="group relative p-3.5 rounded-2xl bg-[#141419]/75 hover:bg-[#1A1A22]/95 border border-white/[0.06] hover:border-white/[0.15] shadow-[0_4px_20px_rgba(0,0,0,0.35)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_32px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-[background-color,border-color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer flex flex-col gap-3"
                     >
                       {/* Album Cover Art Tile */}
-                      <div className="w-full aspect-square rounded-xl overflow-hidden bg-[#16151E] border border-white/[0.08] relative shadow-lg">
+                      <div className="w-full aspect-square rounded-xl overflow-hidden bg-[#141419] ring-1 ring-inset ring-white/[0.08] relative shadow-lg">
                         {album.coverArt ? (
                           <img
                             src={album.coverArt}

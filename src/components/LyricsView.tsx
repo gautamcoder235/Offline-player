@@ -2,35 +2,28 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Mic2, Edit3, Check, Disc3, Sparkles } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { usePlaybackProgress } from '../services/progressStore';
-import { getTrackColor } from '../utils/helpers';
-import { LyricLine, LyricWord } from '../types';
-
-function computeLineWords(line: LyricLine, nextLineTime: number): LyricWord[] {
-  if (line.words && line.words.length > 0) {
-    return line.words;
-  }
-  const tokens = line.text.split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return [];
-  const lineSpan = Math.max(1.2, Math.min(8, nextLineTime - line.time));
-  const step = lineSpan / tokens.length;
-  return tokens.map((word, idx) => ({
-    time: line.time + idx * step,
-    endTime: line.time + (idx + 1) * step,
-    text: word,
-  }));
-}
+import { useSyncedLyricsClock } from '../hooks/useSyncedLyricsClock';
+import { computeKaraokeWords, getTrackColor } from '../utils/helpers';
 
 export const LyricsView: React.FC = () => {
   const {
     currentTrack,
+    isPlaying,
     currentLyrics,
     isLoadingLyrics,
-    activeLyricIndex,
     seekTo,
     saveLyrics,
     coverMap,
   } = usePlayer();
   const { currentTime } = usePlaybackProgress();
+
+  const { liveTime, activeLineIndex } = useSyncedLyricsClock({
+    lines: currentLyrics?.lines ?? [],
+    isSynced: Boolean(currentLyrics?.isSynced),
+    active: true,
+    isPlaying,
+    fallbackTime: currentTime,
+  });
 
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState('');
@@ -57,7 +50,7 @@ export const LyricsView: React.FC = () => {
       behavior: 'smooth',
       block: 'center',
     });
-  }, [activeLyricIndex, isEditing]);
+  }, [activeLineIndex, isEditing]);
 
   const handleStartEdit = () => {
     setEditText(currentLyrics?.rawText || '');
@@ -77,7 +70,7 @@ export const LyricsView: React.FC = () => {
         i + 1 < currentLyrics.lines.length ? currentLyrics.lines[i + 1].time : line.time + 4;
       return {
         ...line,
-        computedWords: currentLyrics.isSynced ? computeLineWords(line, nextTime) : null,
+        computedWords: currentLyrics.isSynced ? computeKaraokeWords(line, nextTime) : null,
       };
     });
   }, [currentLyrics]);
@@ -173,9 +166,12 @@ export const LyricsView: React.FC = () => {
         className="flex-1 overflow-y-auto px-8 py-16 flex flex-col items-center justify-start text-center"
       >
         {isLoadingLyrics ? (
-          <div className="my-auto flex flex-col items-center gap-2 text-[var(--accent)]">
-            <Mic2 className="w-6 h-6 animate-pulse" />
-            <p className="text-xs font-medium">Fetching & Synchronizing Lyrics...</p>
+          <div className="my-auto w-full max-w-md space-y-4 py-8">
+            <div className="h-5 rounded-lg animate-shimmer w-3/4 mx-auto" />
+            <div className="h-7 rounded-lg animate-shimmer w-5/6 mx-auto" />
+            <div className="h-5 rounded-lg animate-shimmer w-2/3 mx-auto" />
+            <div className="h-5 rounded-lg animate-shimmer w-4/5 mx-auto" />
+            <p className="text-xs font-medium text-[#94A3B8] pt-2">Fetching &amp; Synchronizing Lyrics...</p>
           </div>
         ) : isEditing ? (
           <div className="w-full max-w-2xl h-full flex flex-col gap-2 py-4">
@@ -200,7 +196,7 @@ export const LyricsView: React.FC = () => {
         ) : (
           <div className="w-full max-w-2xl space-y-5 py-16">
             {linesWithWords.map((line, idx) => {
-              const isActive = idx === activeLyricIndex;
+              const isActive = idx === activeLineIndex;
               const useKaraokeWords =
                 karaokeEnabled && isActive && line.computedWords && line.computedWords.length > 0;
 
@@ -209,7 +205,7 @@ export const LyricsView: React.FC = () => {
                   key={`${line.time}-${idx}`}
                   ref={isActive ? activeLineRef : null}
                   onClick={() => seekTo(line.time)}
-                  className={`cursor-pointer transition-all duration-300 transform ${
+                  className={`cursor-pointer transition-all duration-150 transform ${
                     isActive
                       ? 'text-2xl sm:text-3xl font-bold text-[#F4F2F7] scale-105 opacity-100'
                       : 'text-base sm:text-lg font-medium text-[#65616F] blur-[0.5px] opacity-40 hover:opacity-80 hover:blur-0'
@@ -224,9 +220,9 @@ export const LyricsView: React.FC = () => {
                     <p className="leading-relaxed flex flex-wrap justify-center gap-x-2 gap-y-1">
                       {line.computedWords!.map((word, wIdx) => {
                         const isWordActive =
-                          currentTime >= word.time - 0.08 &&
-                          (word.endTime === undefined || currentTime < word.endTime + 0.04);
-                        const isWordSung = word.endTime !== undefined && currentTime >= word.endTime + 0.04;
+                          liveTime >= word.time &&
+                          (word.endTime === undefined || liveTime < word.endTime);
+                        const isWordSung = word.endTime !== undefined && liveTime >= word.endTime;
 
                         return (
                           <span
@@ -235,7 +231,7 @@ export const LyricsView: React.FC = () => {
                               e.stopPropagation();
                               seekTo(word.time);
                             }}
-                            className="inline-block transition-all duration-150"
+                            className="inline-block"
                             style={{
                               color: isWordActive
                                 ? 'var(--song-accent, var(--accent))'

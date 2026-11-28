@@ -46,18 +46,20 @@ export const QueueDrawer: React.FC<QueueDrawerProps> = ({ isOpen, onClose }) => 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
-          className="fixed top-[40px] inset-x-0 bottom-0 z-40 flex justify-end bg-black/70 backdrop-blur-sm select-none"
+          transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+          className="fixed top-[36px] inset-x-0 bottom-0 z-40 flex justify-end bg-black/30 backdrop-blur-[2px] select-none"
           onClick={onClose}
         >
           <motion.div
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
-            transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+            transition={{ type: 'spring', damping: 30, stiffness: 340 }}
             className={`w-80 h-full ${
-              isGlass ? 'bg-[#0B0A11]/75 backdrop-blur-3xl border-l border-t border-white/[0.08]' : 'bg-[#0E0D14]/96 backdrop-blur-2xl border-l border-t border-white/[0.06]'
-            } p-5 flex flex-col gap-4 shadow-2xl`}
+              isGlass
+                ? 'bg-[#0C0C10]/80 backdrop-blur-3xl border-l border-t border-white/[0.08]'
+                : 'bg-[#0E0E13]/96 backdrop-blur-2xl border-l border-t border-white/[0.07]'
+            } p-5 flex flex-col gap-4 shadow-[inset_1px_0_0_rgba(255,255,255,0.06),-20px_0_60px_rgba(0,0,0,0.65)]`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}

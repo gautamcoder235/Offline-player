@@ -1240,7 +1240,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const t = getPlaybackProgress().currentTime;
       let activeIdx = -1;
       for (let i = 0; i < lines.length; i++) {
-        if (t >= lines[i].time - 0.25) {
+        if (t >= lines[i].time - 0.1) {
           activeIdx = i;
         } else {
           break;
@@ -1736,7 +1736,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const trackMetaDur = currentTrackRef.current?.duration || 0;
       const effectiveDur = trackMetaDur > 35 ? Math.max(dur || 0, trackMetaDur) : (dur || durationRef.current);
 
-      if (now - lastTime >= 250 || cTime === 0) {
+      if (now - lastTime >= 90 || cTime === 0) {
         lastTime = now;
         currentTimeRef.current = cTime;
         if (effectiveDur > 0) {
@@ -2757,15 +2757,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Global Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Global Search Shortcut (Ctrl+K or Cmd+K)
+      // Global Command Palette (Ctrl+K or Cmd+K)
       if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyK' || e.key.toLowerCase() === 'k')) {
         e.preventDefault();
-        window.dispatchEvent(new Event('focus-search'));
-        const searchInput = document.getElementById('global-search-input') as HTMLInputElement | null;
-        if (searchInput) {
-          searchInput.focus();
-          searchInput.select();
-        }
+        window.dispatchEvent(new Event('open-command-palette'));
         return;
       }
 

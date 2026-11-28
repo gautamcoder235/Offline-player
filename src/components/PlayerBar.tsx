@@ -8,6 +8,7 @@ import {
   Disc3,
   PictureInPicture2,
   Moon,
+  Maximize2,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { usePlaybackProgress } from '../services/progressStore';
@@ -26,6 +27,8 @@ interface PlayerBarProps {
   isLyricsActive: boolean;
   onToggleQueue: () => void;
   isQueueActive: boolean;
+  onToggleTheater?: () => void;
+  isTheaterActive?: boolean;
 }
 
 export const PlayerBar: React.FC<PlayerBarProps> = ({
@@ -33,6 +36,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   isLyricsActive,
   onToggleQueue,
   isQueueActive,
+  onToggleTheater,
+  isTheaterActive,
 }) => {
   const {
     currentTrack,
@@ -373,10 +378,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     : { bg: '#0D0B13', text: '#7E7A8A', glow: 'transparent' };
 
   return (
-    <footer className={`h-[76px] shrink-0 px-4 md:px-6 flex items-center justify-between transition-colors duration-300 ${
+    <footer className={`h-[76px] shrink-0 px-4 md:px-6 flex items-center justify-between transition-colors duration-200 ${
       isGlass
-        ? 'bg-[#0A0910]/55 backdrop-blur-2xl border-t border-white/[0.08] shadow-[0_-8px_32px_rgba(0,0,0,0.5)]'
-        : 'bg-[#0E0E13]/98 backdrop-blur-3xl border-t border-white/[0.06] shadow-[0_-8px_32px_rgba(0,0,0,0.7)]'
+        ? 'bg-[#09090C]/60 backdrop-blur-2xl border-t border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_-8px_32px_rgba(0,0,0,0.5)]'
+        : 'bg-[#0C0C10]/98 backdrop-blur-3xl border-t border-white/[0.07] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_-8px_32px_rgba(0,0,0,0.7)]'
     } z-20 select-none overflow-visible relative`}>
       {/* =========================================================================
           LEFT COLUMN: Now-Playing Track Info & High-Res Artwork
@@ -384,11 +389,19 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       <div className="flex-1 min-w-0 max-w-[360px] flex items-center gap-3">
         {currentTrack ? (
           <>
-            {/* High-res Album Art (52x52px) with click-to-locate navigation */}
+            {/* High-res Album Art (52x52px) with subtle song-accent halo & Theater Mode expand */}
             <div
-              onClick={handleLocateCurrentTrack}
-              className="relative group/cover w-[52px] h-[52px] rounded-xl overflow-hidden shrink-0 bg-[#0D0B13] border border-white/[0.08] shadow-[0_4px_16px_rgba(0,0,0,0.5)] transition-all duration-300 cursor-pointer hover:scale-105 active:scale-95"
-              title={`Jump to "${currentTrack.title}" in library`}
+              onClick={onToggleTheater || handleLocateCurrentTrack}
+              className="relative group/cover w-[52px] h-[52px] rounded-xl overflow-hidden shrink-0 bg-[#0D0B13] ring-1 ring-inset ring-white/[0.1] shadow-[0_4px_16px_rgba(0,0,0,0.5)] transition-transform duration-200 cursor-pointer hover:scale-105 active:scale-95"
+              style={
+                isPlaying
+                  ? {
+                      boxShadow:
+                        '0 4px 20px color-mix(in srgb, var(--song-accent, var(--accent)) 32%, rgba(0,0,0,0.7))',
+                    }
+                  : undefined
+              }
+              title={onToggleTheater ? `Open Now Playing Theater for "${currentTrack.title}"` : `Jump to "${currentTrack.title}" in library`}
             >
               {(() => {
                 const nowPlayingCover = coverMap[currentTrack.id] || currentTrack.cover_art;
@@ -397,7 +410,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                     key={nowPlayingCover}
                     src={nowPlayingCover}
                     alt={currentTrack.title}
-                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover/cover:scale-110"
+                    className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover/cover:scale-105"
                   />
                 ) : (
                   <div
@@ -409,20 +422,21 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 );
               })()}
 
-              {/* Subtle emerald ring when playing */}
-              {isPlaying && (
-                <div className="absolute inset-0 rounded-xl ring-1 ring-[var(--accent)]/40 pointer-events-none" />
+              {onToggleTheater && (
+                <div className="absolute inset-0 bg-black/45 opacity-0 group-hover/cover:opacity-100 flex items-center justify-center transition-opacity duration-150">
+                  <Maximize2 className="w-4 h-4 text-white drop-shadow" />
+                </div>
               )}
             </div>
 
             {/* Track Title & Artist with click-to-locate navigation */}
-            <AnimatePresence mode="wait">
+            <AnimatePresence mode="popLayout" initial={false}>
               <motion.div
                 key={currentTrack.id}
                 initial={{ opacity: 0, y: 3 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -3 }}
-                transition={{ duration: 0.15 }}
+                transition={{ duration: 0.1, ease: [0.23, 1, 0.32, 1] }}
                 className="flex flex-col min-w-0 justify-center flex-1 pr-1"
               >
                 <span
@@ -804,10 +818,27 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           )}
         </div>
 
+        {/* Theater Now Playing button */}
+        {onToggleTheater && (
+          <button
+            type="button"
+            onClick={onToggleTheater}
+            className={`w-8 h-8 rounded-full flex items-center justify-center transition-[color,background-color,transform] duration-150 hover:scale-110 active:scale-95 cursor-pointer shrink-0 ${
+              isTheaterActive
+                ? 'text-[var(--accent)] bg-[var(--accent-muted)]'
+                : 'text-[#7E7A8A] hover:text-white hover:bg-white/[0.08]'
+            }`}
+            title="Now Playing Theater"
+            aria-label="Toggle Now Playing Theater"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
+        )}
+
         {/* Mini-player popout button */}
         <button
           onClick={toggleMiniPlayer}
-          className="w-8 h-8 rounded-full flex items-center justify-center text-[#7E7A8A] hover:text-white hover:bg-white/[0.08] transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer shrink-0"
+          className="w-8 h-8 rounded-full flex items-center justify-center text-[#7E7A8A] hover:text-white hover:bg-white/[0.08] transition-[color,background-color,transform] duration-150 hover:scale-110 active:scale-95 cursor-pointer shrink-0"
           title="Floating Mini Player (Ctrl+M)"
           aria-label="Toggle Floating Mini Player"
         >
