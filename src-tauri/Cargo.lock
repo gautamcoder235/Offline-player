@@ -2799,7 +2799,7 @@ dependencies = [
 
 [[package]]
 name = "offline-player"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "base64 0.22.1",
  "dirs 5.0.1",

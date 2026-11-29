@@ -1470,8 +1470,63 @@ fn start_global_media_hotkeys(app: AppHandle) {
 }
 
 
+/// Registers and binds the app's Windows AppUserModelID before WebView2 initializes
+/// so Windows 11 media controls (SMTC) display "MusicVault" instead of "Unknown app".
+#[cfg(windows)]
+fn init_windows_aumid() {
+    use windows::core::HSTRING;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE,
+        REG_OPTION_NON_VOLATILE, REG_SZ,
+    };
+    use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+
+    const AUMID: &str = "com.offlineplayer.desktop";
+    let key_path = HSTRING::from(format!("Software\\Classes\\AppUserModelId\\{}", AUMID));
+
+    unsafe {
+        let mut hkey = HKEY::default();
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            &key_path,
+            Some(0),
+            None,
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut hkey,
+            None,
+        )
+        .is_ok()
+        {
+            let write_reg_sz = |name: &str, value: &str| {
+                let name_h = HSTRING::from(name);
+                let wide: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+                let bytes = std::slice::from_raw_parts(
+                    wide.as_ptr() as *const u8,
+                    wide.len() * std::mem::size_of::<u16>(),
+                );
+                let _ = RegSetValueExW(hkey, &name_h, Some(0), REG_SZ, Some(bytes));
+            };
+
+            write_reg_sz("DisplayName", "MusicVault");
+            if let Ok(exe_path) = std::env::current_exe() {
+                if let Some(exe_str) = exe_path.to_str() {
+                    write_reg_sz("IconUri", exe_str);
+                }
+            }
+            let _ = RegCloseKey(hkey);
+        }
+
+        let _ = SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(AUMID));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    init_windows_aumid();
+
     let port = streamer::start_stream_server();
     println!("MusicVault local audio streaming server started on 127.0.0.1:{}", port);
 

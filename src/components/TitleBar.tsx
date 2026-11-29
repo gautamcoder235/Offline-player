@@ -1,12 +1,11 @@
 import React from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { Command } from 'lucide-react';
 import { AnimatedMinus, AnimatedSquare, AnimatedClose } from './icons';
 import { usePlayer } from '../context/PlayerContext';
 
 export function TitleBar() {
-  const { themeAppearance, currentTrack, isPlaying } = usePlayer();
+  const { themeAppearance } = usePlayer();
   const isGlass = themeAppearance === 'aura_glass';
   const appWindow = getCurrentWindow();
 
@@ -73,46 +72,13 @@ export function TitleBar() {
           : 'bg-[#08080B]/95 backdrop-blur-md border-b border-white/[0.05]'
       } select-none z-50 sticky top-0 cursor-default`}
     >
-      {/* Left Spacer + Subtle Command Palette Shortcut Trigger */}
+      {/* Draggable Spacer */}
       <div
         data-tauri-drag-region
         onMouseDown={handleStartDragging}
         onDoubleClick={handleToggleMaximize}
-        className="flex-1 h-full flex items-center px-3 cursor-default min-w-0"
-      >
-        <button
-          type="button"
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
-          className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06] text-[10px] text-[#94A3B8] hover:text-[#F8FAFC] transition-[background-color,color,border-color] duration-150 cursor-pointer"
-          title="Open Command Palette (Ctrl+K)"
-        >
-          <Command className="w-2.5 h-2.5 text-[var(--accent)]" />
-          <span className="font-medium">Command</span>
-          <span className="text-[#64748B] font-mono">Ctrl+K</span>
-        </button>
-      </div>
-
-      {/* Center: Subtle Live Now-Playing Status Pill */}
-      {currentTrack && (
-        <div
-          data-tauri-drag-region
-          onMouseDown={handleStartDragging}
-          onDoubleClick={handleToggleMaximize}
-          className="hidden md:flex items-center gap-2 px-3 py-0.5 rounded-full bg-white/[0.03] border border-white/[0.05] max-w-[340px] min-w-0 pointer-events-none"
-        >
-          <span
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${isPlaying ? 'animate-pulse' : 'opacity-50'}`}
-            style={{ backgroundColor: 'var(--song-accent, var(--accent))' }}
-          />
-          <span className="text-[11px] font-medium text-[#CBD5E1] truncate">
-            {currentTrack.title}
-          </span>
-          <span className="text-[11px] text-[#64748B] truncate">
-            — {currentTrack.artist}
-          </span>
-        </div>
-      )}
+        className="flex-1 h-full cursor-default min-w-0"
+      />
 
       {/* Right: Window Controls */}
       <div className="flex-1 flex justify-end items-stretch h-full shrink-0">
