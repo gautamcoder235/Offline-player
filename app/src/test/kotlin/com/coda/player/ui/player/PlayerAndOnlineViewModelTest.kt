@@ -569,4 +569,89 @@ class PlayerAndOnlineViewModelTest {
         verify { settingsController.setPlaybackSpeed(1.25f) }
         verify { settingsController.setSkipSilenceEnabled(true) }
     }
+
+    @Test
+    fun discoveryChipsAndShuffleForYou_reflectLibraryTasteProfileAndFetchRecommendations() = runTest {
+        val libraryTracksFlow = MutableStateFlow(
+            listOf(
+                Track(
+                    id = "lib_1",
+                    filePath = "/music/ram.m4a",
+                    title = "Instant Crush",
+                    artist = "Daft Punk",
+                    album = "RAM",
+                    genre = "Electronic",
+                    year = 2013,
+                    playCount = 8,
+                ),
+            ),
+        )
+        val libraryRepo = mockk<LibraryRepository>(relaxed = true) {
+            every { tracks } returns libraryTracksFlow
+            every { isScanning } returns MutableStateFlow(false)
+        }
+        val playlistRepo = mockk<PlaylistRepository>(relaxed = true) {
+            every { playlists } returns MutableStateFlow(emptyList())
+            every { likedTrackIds } returns MutableStateFlow(setOf("lib_1"))
+        }
+        val onlineSearchRepo = mockk<OnlineSearchRepository>(relaxed = true) {
+            coEvery {
+                discoverInterestTracks(
+                    relatedTrackSeeds = any(),
+                    searchQueries = any(),
+                    excludedKeys = any(),
+                    dislikedArtists = any(),
+                    country = any(),
+                    limit = any(),
+                    random = any(),
+                )
+            } returns Result.success(
+                listOf(
+                    OnlineTrackResult(
+                        id = "rec_1",
+                        trackName = "Genesis",
+                        artistName = "Justice",
+                        albumName = "Cross",
+                    ),
+                ),
+            )
+        }
+        val vm = OnlineAndSettingsViewModel(
+            onlineSearchRepository = onlineSearchRepo,
+            downloaderRepository = mockk(relaxed = true) {
+                every { downloadQueue } returns MutableStateFlow(emptyList())
+                every { logs } returns MutableStateFlow(emptyList())
+                every { completedDownloads } returns MutableSharedFlow()
+            },
+            libraryRepository = libraryRepo,
+            playlistRepository = playlistRepo,
+            settingsRepository = mockk(relaxed = true) {
+                every { appSettings } returns MutableStateFlow(AppSettings())
+                every { smartPlaybackSettings } returns MutableStateFlow(SmartPlaybackSettings())
+                every { themeConfig } returns MutableStateFlow(ThemeConfig())
+            },
+            appUpdateRepository = mockk(relaxed = true),
+            smartPlaybackMonitor = mockk(relaxed = true) {
+                every { status } returns MutableStateFlow(SmartPlaybackStatus())
+            },
+            audioOutputManager = mockk(relaxed = true) {
+                every { audioDevices } returns MutableStateFlow(emptyList())
+            },
+            playbackController = mockk(relaxed = true),
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            autoLoadInitialChip = false,
+        )
+        advanceUntilIdle()
+
+        val chipLabels = vm.discoveryChips.value.map { it.label }
+        assertThat(chipLabels.first()).isEqualTo(OnlineAndSettingsViewModel.FOR_YOU_CHIP_LABEL)
+        assertThat(chipLabels).contains("Daft Punk")
+        assertThat(chipLabels).contains("Electronic Mix")
+
+        vm.shuffleForYouDiscovery()
+        advanceUntilIdle()
+
+        assertThat(vm.results.value.map { it.trackName }).containsExactly("Genesis")
+        assertThat(vm.forYouSummary.value).contains("Daft Punk")
+    }
 }

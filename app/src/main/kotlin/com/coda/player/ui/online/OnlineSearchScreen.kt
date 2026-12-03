@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -82,6 +83,7 @@ import com.coda.player.core.model.PlaybackUiState
 import com.coda.player.core.model.Playlist
 import com.coda.player.core.model.Track
 import com.coda.player.core.ui.components.AnimatedEqualizerBars
+import com.coda.player.core.ui.components.CodaPremiumIcons
 import com.coda.player.core.ui.theme.CodaPalette
 import com.coda.player.core.ui.theme.LocalCodaColors
 import com.coda.player.ui.player.CodaMinimalBg
@@ -94,6 +96,7 @@ import com.coda.player.ui.player.CodaMinimalTextPrimary
 import com.coda.player.ui.player.CodaMinimalTextSecondary
 import com.coda.player.ui.player.TrackArtwork
 import com.coda.player.ui.player.formatDurationMs
+import com.coda.player.viewmodel.DiscoveryChip
 import com.coda.player.viewmodel.OnlineAndSettingsViewModel
 import com.coda.player.viewmodel.PlayerViewModel
 import com.coda.player.viewmodel.PlayerViewModel.Companion.toDomainTrack
@@ -112,6 +115,8 @@ fun OnlineSearchScreen(
 ) {
     val searchQuery by onlineViewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedChip by onlineViewModel.selectedChip.collectAsStateWithLifecycle()
+    val discoveryChips by onlineViewModel.discoveryChips.collectAsStateWithLifecycle()
+    val forYouSummary by onlineViewModel.forYouSummary.collectAsStateWithLifecycle()
     val results by onlineViewModel.results.collectAsStateWithLifecycle()
     val isSearching by onlineViewModel.isSearching.collectAsStateWithLifecycle()
     val searchError by onlineViewModel.searchError.collectAsStateWithLifecycle()
@@ -124,6 +129,8 @@ fun OnlineSearchScreen(
     OnlineSearchScreenContent(
         searchQuery = searchQuery,
         selectedChip = selectedChip,
+        discoveryChips = discoveryChips,
+        forYouSummary = forYouSummary,
         results = results,
         isSearching = isSearching,
         searchError = searchError,
@@ -136,6 +143,7 @@ fun OnlineSearchScreen(
         onQueryChange = { onlineViewModel.updateSearchQuery(it) },
         onSubmitSearch = { onlineViewModel.search(it) },
         onSelectChip = { onlineViewModel.selectChip(it) },
+        onShuffleForYou = { onlineViewModel.shuffleForYouDiscovery() },
         onPlayOnlineTrack = { onlineTrack ->
             val localMatch = onlineViewModel.findLibraryTrack(onlineTrack)
             val contextTracks = results.map { item ->
@@ -208,6 +216,9 @@ fun OnlineSearchScreenContent(
     onAddToExistingPlaylist: (String, List<OnlineTrackResult>) -> Unit,
     onCreatePlaylist: (String, String?, String?, List<OnlineTrackResult>) -> Unit,
     onPlayLibraryTrack: ((Track, List<Track>) -> Unit)? = null,
+    discoveryChips: List<DiscoveryChip> = OnlineAndSettingsViewModel.DISCOVERY_CHIPS,
+    forYouSummary: String = "",
+    onShuffleForYou: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalCodaColors.current
@@ -370,7 +381,7 @@ fun OnlineSearchScreenContent(
                     }
                 }
 
-                // 8 Discovery Chips (shown when browsing All or Online)
+                // Dynamic Interest & Discovery Chips (shown when browsing All or Online)
                 if (scope != SearchScope.LIBRARY) {
                     Row(
                         modifier = Modifier
@@ -378,9 +389,10 @@ fun OnlineSearchScreenContent(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OnlineAndSettingsViewModel.DISCOVERY_CHIPS.forEach { chip ->
+                        discoveryChips.forEach { chip ->
                             val active = selectedChip.equals(chip.label, ignoreCase = true)
-                            Box(
+                            val isForYouChip = chip.label.equals(OnlineAndSettingsViewModel.FOR_YOU_CHIP_LABEL, ignoreCase = true)
+                            Row(
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 36.dp)
                                     .clip(CircleShape)
@@ -392,14 +404,75 @@ fun OnlineSearchScreenContent(
                                     )
                                     .clickable { onSelectChip(chip.label) }
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
+                                if (isForYouChip) {
+                                    Icon(
+                                        imageVector = CodaPremiumIcons.SparkleStar,
+                                        contentDescription = null,
+                                        tint = if (active) Color.Black else accentColor,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
                                 Text(
                                     text = chip.label,
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     ),
                                     color = if (active) Color.Black else CodaMinimalTextSecondary,
+                                )
+                            }
+                        }
+                    }
+
+                    if (
+                        selectedChip.equals(OnlineAndSettingsViewModel.FOR_YOU_CHIP_LABEL, ignoreCase = true) &&
+                        trimmedQuery.isEmpty()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(CodaMinimalSheetBg)
+                                .border(0.5.dp, CodaMinimalHairline, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = forYouSummary.ifBlank { "Personalized picks based on your listening" },
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                color = CodaMinimalTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp),
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accentColor.copy(alpha = 0.14f))
+                                    .border(0.5.dp, accentColor.copy(alpha = 0.35f), CircleShape)
+                                    .clickable(enabled = !isSearching, onClick = onShuffleForYou)
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = "Shuffle For You Mix",
+                                    tint = accentColor,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "New Mix",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = accentColor,
                                 )
                             }
                         }

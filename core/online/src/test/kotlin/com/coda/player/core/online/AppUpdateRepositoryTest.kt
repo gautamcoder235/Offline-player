@@ -184,4 +184,45 @@ class AppUpdateRepositoryTest {
         assertThat(androidRes.downloadUrl)
             .isEqualTo("https://github.com/gautamcoder235/Offline-player/releases/download/v0.1.15/coda-v0.1.15.apk")
     }
+
+    @Test
+    fun checkForUpdates_picksLatestAndroidTagFromReleasesListEvenWhenNewerDesktopReleaseExists() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val client = fakeOkHttpClient { req ->
+            when {
+                req.url.toString().endsWith("latest.json") -> textResponse(
+                    req,
+                    body = """{"version":"0.1.16","platforms":{"windows-x86_64":{"url":"https://github.com/gautamcoder235/Offline-player/releases/download/v0.1.16/setup.exe"}}}""",
+                )
+                else -> textResponse(
+                    req,
+                    body = """
+                    [
+                      {
+                        "tag_name": "v0.1.16",
+                        "body": "Windows desktop release",
+                        "assets": [
+                          {"name": "MusicVault.exe", "browser_download_url": "https://github.com/gautamcoder235/Offline-player/releases/download/v0.1.16/MusicVault.exe"}
+                        ]
+                      },
+                      {
+                        "tag_name": "android-v0.1.15",
+                        "body": "For You Radio + Discovery",
+                        "assets": [
+                          {"name": "CODA-v0.1.15.apk", "browser_download_url": "https://github.com/gautamcoder235/Offline-player/releases/download/android-v0.1.15/CODA-v0.1.15.apk"}
+                        ]
+                      }
+                    ]
+                    """.trimIndent(),
+                )
+            }
+        }
+        val repo = AppUpdateRepository(context, client)
+        val res = repo.checkForUpdates(currentVersion = "0.1.14")
+
+        assertThat(res.status).isEqualTo(UpdateStatus.UPDATE_AVAILABLE)
+        assertThat(res.latestVersion).isEqualTo("0.1.15")
+        assertThat(res.downloadUrl)
+            .isEqualTo("https://github.com/gautamcoder235/Offline-player/releases/download/android-v0.1.15/CODA-v0.1.15.apk")
+    }
 }

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -107,6 +108,7 @@ fun LibraryAllScreen(
     onOpenArtist: (String) -> Unit,
     onCreatePlaylist: () -> Unit,
     onOpenOnlineSearch: (() -> Unit)? = null,
+    onOpenDiscoverRadio: (() -> Unit)? = null,
 ) {
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val displayedTracks by viewModel.displayedTracks.collectAsStateWithLifecycle()
@@ -263,6 +265,12 @@ fun LibraryAllScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            if (onOpenDiscoverRadio != null) {
+                                item(key = "discover_radio_card", contentType = "discover_card") {
+                                    DiscoverRadioCard(onClick = onOpenDiscoverRadio)
+                                }
+                            }
+
                             itemsIndexed(
                                 items = madeForYouMixes,
                                 key = { _, mix -> mix.id },
@@ -425,13 +433,73 @@ fun LibraryAllScreen(
             // 6. Quick Pick Songs
             if (quickPickSongs.isNotEmpty()) {
                 item(key = "quick_songs_header", contentType = "section_header") {
-                    SectionHeaderRow(
-                        title = "Your Songs",
-                        subtitle = "${tracks.size} tracks in library",
-                        actionLabel = "All ${tracks.size}",
-                        highlightAction = true,
-                        onActionClick = { onOpenSubTab(LibrarySubTab.SONGS) },
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Your Songs",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = CodaPalette.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${tracks.size} tracks in library",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                color = CodaPalette.TextSecondary,
+                                maxLines = 1,
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.accent.copy(alpha = 0.14f))
+                                    .border(0.5.dp, colors.accent.copy(alpha = 0.35f), CircleShape)
+                                    .clickable { viewModel.playTasteWeightedRandom() }
+                                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = "Play random for your taste",
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "For You",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = colors.accent,
+                                )
+                            }
+
+                            Text(
+                                text = "All ${tracks.size}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.accent,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onOpenSubTab(LibrarySubTab.SONGS) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                 }
 
                 itemsIndexed(
@@ -690,6 +758,126 @@ private fun QuickShortcutCard(
                 height = 14.dp,
             )
         }
+    }
+}
+
+@Composable
+private fun DiscoverRadioCard(
+    onClick: () -> Unit,
+) {
+    val colors = LocalCodaColors.current
+    Column(
+        modifier = Modifier
+            .width(152.dp)
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(152.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF1ED760),
+                            Color(0xFF0E7490),
+                            Color(0xFF1E1B4B),
+                        ),
+                    ),
+                )
+                .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "ONLINE RADIO",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp,
+                        ),
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.42f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                    Icon(
+                        imageVector = CodaPremiumIcons.SparkleStar,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.padding(end = 36.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Discover Mix",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 19.sp,
+                        ),
+                        color = Color.White,
+                        maxLines = 2,
+                    )
+                    Text(
+                        text = "Unheard picks",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        color = Color.White.copy(alpha = 0.85f),
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(colors.accent),
+            )
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 10.dp, bottom = 12.dp)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(colors.accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shuffle,
+                    contentDescription = "Open Discover Mix",
+                    tint = Color.Black,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        Text(
+            text = "Fresh random tracks based on your taste",
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            ),
+            color = CodaPalette.TextSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

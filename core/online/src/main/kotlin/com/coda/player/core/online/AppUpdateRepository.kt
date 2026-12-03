@@ -148,13 +148,25 @@ class AppUpdateRepository @Inject constructor(
             resp.body?.string() ?: throw IOException("Empty GitHub API body")
         }
 
-        val release = json.decodeFromString<GithubReleaseResponse>(body)
-        val apkAssetUrl = release.assets
-            .firstOrNull {
-                it.name.endsWith(".apk", ignoreCase = true) || isApkUrl(it.browserDownloadUrl)
-            }
-            ?.browserDownloadUrl
-            ?.takeIf { it.isNotBlank() }
+        val trimmedBody = body.trimStart()
+        val releases: List<GithubReleaseResponse> = if (trimmedBody.startsWith("[")) {
+            json.decodeFromString<List<GithubReleaseResponse>>(trimmedBody)
+        } else {
+            listOf(json.decodeFromString<GithubReleaseResponse>(trimmedBody))
+        }
+        val stableReleases = releases.filter { !it.draft && !it.prerelease }.ifEmpty { releases }
+        val matched = stableReleases.firstNotNullOfOrNull { rel ->
+            val apkUrl = rel.assets
+                .firstOrNull {
+                    it.name.endsWith(".apk", ignoreCase = true) || isApkUrl(it.browserDownloadUrl)
+                }
+                ?.browserDownloadUrl
+                ?.takeIf { it.isNotBlank() }
+            if (apkUrl != null) rel to apkUrl else null
+        }
+        val release = matched?.first ?: stableReleases.firstOrNull()
+            ?: throw IOException("No GitHub releases found")
+        val apkAssetUrl = matched?.second
 
         return ReleaseCandidate(
             version = release.tagName,
@@ -224,6 +236,8 @@ class AppUpdateRepository @Inject constructor(
         val publishedAt: String? = null,
         @SerialName("html_url")
         val htmlUrl: String? = null,
+        val draft: Boolean = false,
+        val prerelease: Boolean = false,
         val assets: List<GithubAsset> = emptyList(),
     )
 
@@ -235,15 +249,29 @@ class AppUpdateRepository @Inject constructor(
     )
 
     companion object {
-        const val DEFAULT_VERSION = "0.1.14"
+        const val DEFAULT_VERSION = "0.1.15"
         const val DEFAULT_LATEST_JSON_URL =
             "https://github.com/gautamcoder235/Offline-player/releases/latest/download/latest.json"
         const val DEFAULT_GITHUB_API_URL =
-            "https://api.github.com/repos/gautamcoder235/Offline-player/releases/latest"
+            "https://api.github.com/repos/gautamcoder235/Offline-player/releases?per_page=15"
         private const val CODA_USER_AGENT = "CODA-Android"
 
-        fun normalizeVersion(version: String): String =
-            version.trim().removePrefix("v").removePrefix("V")
+        fun normalizeVersion(version: String): String {
+            var cleaned = version.trim()
+            val prefixes = listOf("android-", "android_", "coda-", "coda_", "v")
+            var stripped = true
+            while (stripped) {
+                stripped = false
+                for (prefix in prefixes) {
+                    if (cleaned.startsWith(prefix, ignoreCase = true)) {
+                        cleaned = cleaned.substring(prefix.length)
+                        stripped = true
+                        break
+                    }
+                }
+            }
+            return cleaned.trim()
+        }
 
         /**
          * Compares two semantic version strings (`> 0` when [versionA] is newer than [versionB]).

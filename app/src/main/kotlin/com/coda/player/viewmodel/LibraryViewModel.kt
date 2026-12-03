@@ -18,6 +18,8 @@ import com.coda.player.core.library.LibraryRepository
 import com.coda.player.core.library.LyricsSearchEngine
 import com.coda.player.core.library.PlaylistRepository
 import com.coda.player.core.library.TagWritePermissionRequiredException
+import com.coda.player.core.library.TasteProfileEngine
+import com.coda.player.core.library.UserTasteProfile
 import com.coda.player.core.model.AlbumGroup
 import com.coda.player.core.model.ArtistGroup
 import com.coda.player.core.model.PlaybackUiState
@@ -211,6 +213,21 @@ class LibraryViewModel @Inject constructor(
     ) { allTracks, artists, topRanked ->
         buildDailyMixes(allTracks, artists, topRanked)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val tasteProfile: StateFlow<UserTasteProfile> = combine(
+        tracks,
+        likedIds,
+        playlists,
+        playHistoryDao.observePlayHistory(),
+    ) { allTracks, liked, allPlaylists, historyEntities ->
+        val events = historyEntities.map { it.toDomain() }
+        TasteProfileEngine.buildProfile(
+            tracks = allTracks,
+            likedTrackIds = liked,
+            playlists = allPlaylists,
+            events = events,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, UserTasteProfile())
 
     private var locateFlashJob: Job? = null
 
@@ -790,6 +807,24 @@ class LibraryViewModel @Inject constructor(
                 coverArt = chosen.coverArt,
             )
         }
+    }
+
+    fun playTasteWeightedRandom(sourcePlaylistId: String = "for_you_mix") {
+        val allTracks = tracks.value
+        if (allTracks.isEmpty()) return
+        val currentId = playbackController.playbackState.value.currentTrack?.id
+        val chosen = TasteProfileEngine.selectWeightedRandomTrack(
+            tracks = allTracks,
+            profile = tasteProfile.value,
+            currentTrackId = currentId,
+        ) ?: return
+        val orderedRest = allTracks.filterNot { it.id == chosen.id }.shuffled()
+        playbackController.playTrack(chosen, listOf(chosen) + orderedRest, sourcePlaylistId)
+        emitToast(
+            title = "Picked For Your Taste",
+            subtitle = "${chosen.title} • ${chosen.artist}",
+            coverArt = chosen.coverArt,
+        )
     }
 
     private fun playFreshPick(contextTracks: List<Track>, sourcePlaylistId: String?): Track? {

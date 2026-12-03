@@ -229,4 +229,68 @@ class OnlineSearchRepositoryTest {
         ).inOrder()
         assertThat(resolved.url).isEqualTo("https://rr2---sn.googlevideo.com/videoplayback?id=good")
     }
+
+    @Test
+    fun discoverInterestTracks_combinesRelatedAndItunesWhileFilteringOwnedAndDisliked() = runTest {
+        val client = fakeOkHttpClient { req ->
+            textResponse(
+                req,
+                body = """
+                {
+                  "resultCount": 3,
+                  "results": [
+                    {
+                      "trackId": 101,
+                      "trackName": "Owned Song",
+                      "artistName": "Daft Punk",
+                      "collectionName": "RAM",
+                      "artworkUrl100": "https://cdn.example.com/100x100bb.jpg"
+                    },
+                    {
+                      "trackId": 102,
+                      "trackName": "Disliked Track",
+                      "artistName": "Bad Artist",
+                      "collectionName": "Skip",
+                      "artworkUrl100": "https://cdn.example.com/100x100bb.jpg"
+                    },
+                    {
+                      "trackId": 103,
+                      "trackName": "Genesis",
+                      "artistName": "Justice",
+                      "collectionName": "Cross",
+                      "artworkUrl100": "https://cdn.example.com/100x100bb.jpg"
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            )
+        }
+        val source = object : YouTubeStreamSource {
+            override suspend fun resolveBestAudioStream(query: String, preferM4a: Boolean): ResolvedAudioStream {
+                error("unused")
+            }
+
+            override suspend fun fetchRelatedTracks(seedQuery: String, limit: Int): List<RelatedYouTubeTrack> {
+                return listOf(
+                    RelatedYouTubeTrack(
+                        title = "Kavinsky - Pacific Coast Highway (Official Audio)",
+                        uploaderName = "Kavinsky",
+                        url = "https://www.youtube.com/watch?v=rel1",
+                        durationSec = 380L,
+                        thumbnailUrl = "https://i.ytimg.com/vi/rel1/hqdefault.jpg",
+                    ),
+                )
+            }
+        }
+
+        val repo = OnlineSearchRepository(client, source)
+        val result = repo.discoverInterestTracks(
+            relatedTrackSeeds = listOf("Daft Punk - Instant Crush"),
+            searchQueries = listOf("Electronic"),
+            excludedKeys = setOf("daft punk|owned song"),
+            dislikedArtists = setOf("bad artist"),
+        ).getOrThrow()
+
+        assertThat(result.map { it.trackName }).containsExactly("Pacific Coast Highway", "Genesis")
+    }
 }

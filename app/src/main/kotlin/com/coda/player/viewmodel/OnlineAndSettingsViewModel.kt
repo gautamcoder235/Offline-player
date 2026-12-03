@@ -11,14 +11,19 @@ import com.coda.player.core.audio.PlaybackController
 import com.coda.player.core.audio.engine.AudioOutputManager
 import com.coda.player.core.audio.smart.SmartPlaybackMonitor
 import com.coda.player.core.database.SettingsRepository
+import com.coda.player.core.database.dao.PlayHistoryDao
+import com.coda.player.core.database.mapper.toDomain
 import com.coda.player.core.library.LibraryRepository
 import com.coda.player.core.library.PlaylistRepository
+import com.coda.player.core.library.TasteProfileEngine
+import com.coda.player.core.library.UserTasteProfile
 import com.coda.player.core.model.AccentPreset
 import com.coda.player.core.model.AppSettings
 import com.coda.player.core.model.AudioOutputDevice
 import com.coda.player.core.model.DownloadTaskState
 import com.coda.player.core.model.OnlineTrackResult
 import com.coda.player.core.model.PlaybackUiState
+import com.coda.player.core.model.PlayEvent
 import com.coda.player.core.model.Playlist
 import com.coda.player.core.model.SmartPlaybackSettings
 import com.coda.player.core.model.SmartPlaybackStatus
@@ -36,10 +41,13 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -70,6 +78,7 @@ class OnlineAndSettingsViewModel(
     private val playbackController: PlaybackController,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     autoLoadInitialChip: Boolean = true,
+    playHistoryDao: PlayHistoryDao? = null,
 ) : ViewModel() {
 
     @Inject
@@ -83,6 +92,7 @@ class OnlineAndSettingsViewModel(
         smartPlaybackMonitor: SmartPlaybackMonitor,
         audioOutputManager: AudioOutputManager,
         playbackController: PlaybackController,
+        playHistoryDao: PlayHistoryDao,
     ) : this(
         onlineSearchRepository = onlineSearchRepository,
         downloaderRepository = downloaderRepository,
@@ -95,6 +105,7 @@ class OnlineAndSettingsViewModel(
         playbackController = playbackController,
         ioDispatcher = Dispatchers.IO,
         autoLoadInitialChip = true,
+        playHistoryDao = playHistoryDao,
     )
 
     // ── Online Search State ──────────────────────────────────────────────────────
@@ -121,6 +132,35 @@ class OnlineAndSettingsViewModel(
     val isScanningLibrary: StateFlow<Boolean> = libraryRepository.isScanning
     val playlists: StateFlow<List<Playlist>> = playlistRepository.playlists
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val playEventsFlow: Flow<List<PlayEvent>> = playHistoryDao
+        ?.observePlayHistory()
+        ?.map { entities -> entities.map { it.toDomain() } }
+        ?: flowOf(emptyList())
+
+    private val likedIdsFlow: Flow<Set<String>> =
+        runCatching { playlistRepository.likedTrackIds }.getOrNull() ?: flowOf(emptySet())
+
+    val tasteProfile: StateFlow<UserTasteProfile> = combine(
+        libraryTracks,
+        likedIdsFlow,
+        playlists,
+        playEventsFlow,
+    ) { tracks, liked, allPlaylists, events ->
+        TasteProfileEngine.buildProfile(
+            tracks = tracks,
+            likedTrackIds = liked,
+            playlists = allPlaylists,
+            events = events,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, UserTasteProfile())
+
+    val discoveryChips: StateFlow<List<DiscoveryChip>> = tasteProfile
+        .map { buildPersonalizedDiscoveryChips(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, listOf(DiscoveryChip(FOR_YOU_CHIP_LABEL, FOR_YOU_QUERY)) + DISCOVERY_CHIPS)
+
+    private val _forYouSummary = MutableStateFlow("Personalized picks based on your listening")
+    val forYouSummary: StateFlow<String> = _forYouSummary.asStateFlow()
 
     // ── Downloader State ─────────────────────────────────────────────────────────
 
@@ -156,6 +196,7 @@ class OnlineAndSettingsViewModel(
     private var searchDebounceJob: Job? = null
     private var activeSearchJob: Job? = null
     private var defaultTopHitsCache: List<OnlineTrackResult>? = null
+    private var forYouRadioCache: List<OnlineTrackResult>? = null
     private val pendingPlaylistTaskIds = LinkedHashMap<String, String>() // taskId -> playlistId
 
     init {
@@ -183,11 +224,18 @@ class OnlineAndSettingsViewModel(
     }
 
     fun selectChip(chipLabel: String) {
-        val chip = DISCOVERY_CHIPS.firstOrNull { it.label.equals(chipLabel, ignoreCase = true) }
-            ?: DISCOVERY_CHIPS.first()
+        val chips = discoveryChips.value
+        val chip = chips.firstOrNull { it.label.equals(chipLabel, ignoreCase = true) }
+            ?: chips.firstOrNull()
+            ?: DiscoveryChip(FOR_YOU_CHIP_LABEL, FOR_YOU_QUERY)
         _selectedChip.value = chip.label
         searchDebounceJob?.cancel()
-        if (chip.label == DEFAULT_CHIP_LABEL) {
+        if (chip.label.equals(FOR_YOU_CHIP_LABEL, ignoreCase = true)) {
+            _searchQuery.value = ""
+            loadForYouDiscovery(forceRefresh = false)
+            return
+        }
+        if (chip.label == FALLBACK_TOP_HITS_LABEL) {
             _searchQuery.value = ""
             val cached = defaultTopHitsCache
             if (!cached.isNullOrEmpty()) {
@@ -199,7 +247,63 @@ class OnlineAndSettingsViewModel(
         } else {
             _searchQuery.value = chip.query
         }
-        search(chip.query, cacheAsTopHits = chip.label == DEFAULT_CHIP_LABEL)
+        search(chip.query, cacheAsTopHits = chip.label == FALLBACK_TOP_HITS_LABEL)
+    }
+
+    fun shuffleForYouDiscovery() {
+        _selectedChip.value = FOR_YOU_CHIP_LABEL
+        _searchQuery.value = ""
+        searchDebounceJob?.cancel()
+        loadForYouDiscovery(forceRefresh = true)
+    }
+
+    private fun loadForYouDiscovery(forceRefresh: Boolean) {
+        val cached = forYouRadioCache
+        if (!forceRefresh && !cached.isNullOrEmpty()) {
+            _results.value = cached
+            _searchError.value = null
+            _selectedIds.value = emptySet()
+            return
+        }
+
+        activeSearchJob?.cancel()
+        activeSearchJob = viewModelScope.launch(ioDispatcher) {
+            _isSearching.value = true
+            _searchError.value = null
+
+            val seedPlan = TasteProfileEngine.buildDiscoveryQueries(
+                profile = tasteProfile.value,
+                seedCount = 3,
+            )
+            _forYouSummary.value = seedPlan.basisSummary
+
+            val ownedKeys = libraryTracks.value.mapTo(HashSet()) { track ->
+                val normArtist = normalizeSearchText(TasteProfileEngine.extractPrimaryArtist(track.artist))
+                val normTitle = normalizeSearchText(track.title)
+                "$normArtist|$normTitle"
+            }
+
+            val result = onlineSearchRepository.discoverInterestTracks(
+                relatedTrackSeeds = seedPlan.relatedTrackSeeds,
+                searchQueries = seedPlan.searchQueries,
+                excludedKeys = ownedKeys,
+                dislikedArtists = tasteProfile.value.dislikedArtists,
+                country = resolveUserCountry(),
+                limit = 35,
+            )
+            result.onSuccess { items ->
+                if (items.isNotEmpty()) {
+                    forYouRadioCache = items
+                }
+                _results.value = items
+                _selectedIds.value = emptySet()
+                warmTopResultsStreams(items)
+            }.onFailure { err ->
+                _results.value = emptyList()
+                _searchError.value = err.message ?: "Could not load personalized picks"
+            }
+            _isSearching.value = false
+        }
     }
 
     fun search(query: String, cacheAsTopHits: Boolean = false) {
@@ -607,7 +711,10 @@ class OnlineAndSettingsViewModel(
     }
 
     companion object {
-        const val DEFAULT_CHIP_LABEL = "Top Hits"
+        const val FOR_YOU_CHIP_LABEL = "For You"
+        const val FOR_YOU_QUERY = "__coda_for_you__"
+        const val FALLBACK_TOP_HITS_LABEL = "Top Hits"
+        const val DEFAULT_CHIP_LABEL = FOR_YOU_CHIP_LABEL
         private const val SEARCH_DEBOUNCE_MS = 350L
 
         val DISCOVERY_CHIPS: List<DiscoveryChip> = listOf(
@@ -620,6 +727,36 @@ class OnlineAndSettingsViewModel(
             DiscoveryChip("Rock Classics", "Rock classics"),
             DiscoveryChip("Hip-Hop", "Hip Hop Billboard"),
         )
+
+        internal fun buildPersonalizedDiscoveryChips(profile: UserTasteProfile): List<DiscoveryChip> {
+            val chips = ArrayList<DiscoveryChip>(8)
+            val seenLabels = HashSet<String>()
+
+            fun addChip(label: String, query: String) {
+                val clean = label.trim()
+                if (clean.isNotEmpty() && seenLabels.add(clean.lowercase(Locale.ROOT))) {
+                    chips.add(DiscoveryChip(clean, query))
+                }
+            }
+
+            addChip(FOR_YOU_CHIP_LABEL, FOR_YOU_QUERY)
+
+            profile.topArtists.take(3).forEach { artist ->
+                addChip(artist, artist)
+            }
+            profile.topGenres.take(2).forEach { genre ->
+                addChip("$genre Mix", genre)
+            }
+            profile.topDecades.take(1).forEach { decade ->
+                addChip("${decade}s Hits", "${decade}s hits")
+            }
+            DISCOVERY_CHIPS.forEach { fallback ->
+                if (chips.size < 8) {
+                    addChip(fallback.label, fallback.query)
+                }
+            }
+            return chips.take(8)
+        }
 
         val QUICK_EXCLUDED_USAGES: List<String> = listOf(
             "discord",

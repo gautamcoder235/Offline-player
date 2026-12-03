@@ -541,6 +541,10 @@ fun CodaShell(
                                 onAlbumNavConsumed = { pendingAlbumKey = null },
                                 onArtistNavConsumed = { pendingArtistKey = null },
                                 onOpenSearchTab = { activeMainTab = CodaMainTab.SEARCH },
+                                onOpenDiscoverRadio = {
+                                    activeMainTab = CodaMainTab.SEARCH
+                                    onlineAndSettingsViewModel.shuffleForYouDiscovery()
+                                },
                                 onRescanLibrary = triggerLibraryScan,
                                 onOpenCreatePlaylist = { showCreatePlaylistDialog = true },
                             )
@@ -631,6 +635,10 @@ fun CodaShell(
                             onAlbumNavConsumed = { pendingAlbumKey = null },
                             onArtistNavConsumed = { pendingArtistKey = null },
                             onOpenSearchTab = { activeMainTab = CodaMainTab.SEARCH },
+                            onOpenDiscoverRadio = {
+                                activeMainTab = CodaMainTab.SEARCH
+                                onlineAndSettingsViewModel.shuffleForYouDiscovery()
+                            },
                             onRescanLibrary = triggerLibraryScan,
                             onOpenCreatePlaylist = { showCreatePlaylistDialog = true },
                         )
@@ -773,6 +781,7 @@ private fun CodaMainTabContent(
     onAlbumNavConsumed: () -> Unit,
     onArtistNavConsumed: () -> Unit,
     onOpenSearchTab: () -> Unit,
+    onOpenDiscoverRadio: () -> Unit,
     onRescanLibrary: () -> Unit,
     onOpenCreatePlaylist: () -> Unit,
 ) {
@@ -804,6 +813,7 @@ private fun CodaMainTabContent(
                         onAlbumNavConsumed = onAlbumNavConsumed,
                         onArtistNavConsumed = onArtistNavConsumed,
                         onOpenSearchTab = onOpenSearchTab,
+                        onOpenDiscoverRadio = onOpenDiscoverRadio,
                         onRescanLibrary = onRescanLibrary,
                         onOpenCreatePlaylist = onOpenCreatePlaylist,
                     )
@@ -851,6 +861,7 @@ private fun LibraryTabStage(
     onAlbumNavConsumed: () -> Unit,
     onArtistNavConsumed: () -> Unit,
     onOpenSearchTab: () -> Unit,
+    onOpenDiscoverRadio: () -> Unit,
     onRescanLibrary: () -> Unit,
     onOpenCreatePlaylist: () -> Unit,
 ) {
@@ -923,6 +934,7 @@ private fun LibraryTabStage(
                                     onOpenArtist = onOpenArtist,
                                     onCreatePlaylist = onOpenCreatePlaylist,
                                     onOpenOnlineSearch = onOpenSearchTab,
+                                    onOpenDiscoverRadio = onOpenDiscoverRadio,
                                 )
 
                                 LibrarySubTab.SONGS -> SongsScreen(

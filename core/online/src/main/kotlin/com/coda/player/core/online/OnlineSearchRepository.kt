@@ -3,7 +3,12 @@ package com.coda.player.core.online
 import com.coda.player.core.model.OnlineTrackResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.random.Random
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -37,6 +42,17 @@ data class ResolvedAudioStream(
 )
 
 /**
+ * Related track suggestion returned by YouTube Up-Next / Radio extraction.
+ */
+data class RelatedYouTubeTrack(
+    val title: String,
+    val uploaderName: String,
+    val url: String,
+    val durationSec: Long,
+    val thumbnailUrl: String?,
+)
+
+/**
  * Abstraction over YouTube stream search & extraction so unit tests can substitute
  * deterministic fakes while production uses NewPipeExtractor.
  */
@@ -45,6 +61,11 @@ interface YouTubeStreamSource {
         query: String,
         preferM4a: Boolean = false,
     ): ResolvedAudioStream
+
+    suspend fun fetchRelatedTracks(
+        seedQuery: String,
+        limit: Int = 12,
+    ): List<RelatedYouTubeTrack> = emptyList()
 }
 
 /**
@@ -88,8 +109,62 @@ class NewPipeYouTubeStreamSource @Inject constructor(
         )
     }
 
+    override suspend fun fetchRelatedTracks(
+        seedQuery: String,
+        limit: Int,
+    ): List<RelatedYouTubeTrack> = withContext(Dispatchers.IO) {
+        val cleaned = seedQuery.trim()
+        if (cleaned.isEmpty() || limit <= 0) return@withContext emptyList()
+        ensureInitialized()
+        val service = ServiceList.YouTube
+        val queryHandler = service.searchQHFactory.fromQuery(cleaned)
+        val searchInfo = SearchInfo.getInfo(service, queryHandler)
+        val candidate = searchInfo.relatedItems
+            .filterIsInstance<StreamInfoItem>()
+            .firstOrNull { item ->
+                !item.url.isNullOrBlank() &&
+                    SsrfGuard.isSafeRemoteUrl(item.url) &&
+                    item.streamType != StreamType.LIVE_STREAM &&
+                    item.streamType != StreamType.AUDIO_LIVE_STREAM &&
+                    item.duration in 60L..720L
+            } ?: return@withContext emptyList()
+
+        val streamInfo = StreamInfo.getInfo(service, candidate.url)
+        mapRelatedItems(streamInfo.relatedItems, limit)
+    }
+
     companion object {
         internal const val MAX_CANDIDATES = 5
+
+        internal fun mapRelatedItems(
+            items: List<InfoItem>,
+            limit: Int = 12,
+        ): List<RelatedYouTubeTrack> {
+            return items
+                .filterIsInstance<StreamInfoItem>()
+                .filter { item ->
+                    !item.url.isNullOrBlank() &&
+                        SsrfGuard.isSafeRemoteUrl(item.url) &&
+                        item.streamType != StreamType.LIVE_STREAM &&
+                        item.streamType != StreamType.AUDIO_LIVE_STREAM &&
+                        item.duration in 60L..600L &&
+                        !item.name.isNullOrBlank()
+                }
+                .take(limit)
+                .map { item ->
+                    val thumb = item.thumbnails
+                        .sortedByDescending { it.height }
+                        .firstOrNull { !it.url.isNullOrBlank() && SsrfGuard.isSafeRemoteUrl(it.url) }
+                        ?.url
+                    RelatedYouTubeTrack(
+                        title = item.name.orEmpty(),
+                        uploaderName = item.uploaderName.orEmpty(),
+                        url = item.url.orEmpty(),
+                        durationSec = item.duration,
+                        thumbnailUrl = thumb,
+                    )
+                }
+        }
 
         internal inline fun resolveFromSearchItems(
             items: List<InfoItem>,
@@ -375,6 +450,125 @@ class OnlineSearchRepository @Inject constructor(
         }
     }
 
+    /**
+     * Generates a randomized "For You" mix of unseen songs by combining YouTube Up-Next
+     * related tracks from favorite seeds with multi-seed iTunes discovery searches.
+     */
+    suspend fun discoverInterestTracks(
+        relatedTrackSeeds: List<String>,
+        searchQueries: List<String>,
+        excludedKeys: Set<String> = emptySet(),
+        dislikedArtists: Set<String> = emptySet(),
+        country: String = "US",
+        limit: Int = 35,
+        random: Random = Random.Default,
+    ): Result<List<OnlineTrackResult>> = withContext(Dispatchers.IO) {
+        try {
+            val (relatedCandidates, itunesBatches) = coroutineScope {
+                val ytDeferred = relatedTrackSeeds
+                    .filter { it.isNotBlank() }
+                    .take(2)
+                    .map { seed ->
+                        async {
+                            runCatching { streamSource.fetchRelatedTracks(seed, limit = 10) }
+                                .getOrDefault(emptyList())
+                        }
+                    }
+                val itunesDeferred = searchQueries
+                    .filter { it.isNotBlank() }
+                    .take(3)
+                    .map { q ->
+                        async {
+                            search(query = q, country = country, limit = 15).getOrDefault(emptyList())
+                        }
+                    }
+                ytDeferred.awaitAll().flatten() to itunesDeferred.awaitAll().flatten()
+            }
+
+            val relatedMapped = relatedCandidates.mapNotNull { rel ->
+                mapRelatedToOnlineTrack(rel)
+            }
+
+            // Filter owned tracks, disliked artists, and duplicates across YouTube Radio + iTunes
+            val seen = HashSet<String>(excludedKeys)
+            val relatedFiltered = ArrayList<OnlineTrackResult>()
+            for (item in relatedMapped.shuffled(random)) {
+                val key = trackDedupeKey(item.artistName, item.trackName)
+                if (item.artistName.lowercase(Locale.ROOT) in dislikedArtists) continue
+                if (seen.add(key)) {
+                    relatedFiltered.add(item)
+                }
+            }
+
+            val itunesFiltered = ArrayList<OnlineTrackResult>()
+            for (item in itunesBatches.shuffled(random)) {
+                val key = trackDedupeKey(item.artistName, item.trackName)
+                if (item.artistName.lowercase(Locale.ROOT) in dislikedArtists) continue
+                if (seen.add(key)) {
+                    itunesFiltered.add(item)
+                }
+            }
+
+            // Interleave related-artist tracks and iTunes seed matches for variety
+            val combined = ArrayList<OnlineTrackResult>(limit)
+            val maxPairs = maxOf(relatedFiltered.size, itunesFiltered.size)
+            for (i in 0 until maxPairs) {
+                if (i < relatedFiltered.size) combined.add(relatedFiltered[i])
+                if (i < itunesFiltered.size) combined.add(itunesFiltered[i])
+                if (combined.size >= limit) break
+            }
+
+            Result.success(combined.take(limit))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    private fun mapRelatedToOnlineTrack(rel: RelatedYouTubeTrack): OnlineTrackResult? {
+        val cleanedRawTitle = rel.title
+            .replace(NOISE_SUFFIX_REGEX, "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (cleanedRawTitle.isBlank()) return null
+
+        val sepIdx = cleanedRawTitle.indexOf(" - ")
+        val parsedArtist: String
+        val parsedTitle: String
+        if (sepIdx > 0 && sepIdx + 3 < cleanedRawTitle.length) {
+            parsedArtist = cleanedRawTitle.substring(0, sepIdx).trim()
+            parsedTitle = cleanedRawTitle.substring(sepIdx + 3).trim()
+        } else {
+            parsedArtist = rel.uploaderName
+                .replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""VEVO$""", RegexOption.IGNORE_CASE), "")
+                .trim()
+                .ifBlank { "Recommended" }
+            parsedTitle = cleanedRawTitle
+        }
+        if (parsedTitle.isBlank()) return null
+
+        val art = rel.thumbnailUrl?.takeIf(SsrfGuard::isSafeRemoteUrl)
+        return OnlineTrackResult(
+            id = "yt_${rel.url.hashCode()}",
+            trackName = parsedTitle,
+            artistName = parsedArtist,
+            albumName = "Recommended Mix",
+            previewUrl = null,
+            artworkUrl = art,
+            durationMs = rel.durationSec.coerceAtLeast(0L) * 1000L,
+            trackUrl = buildSpotifySearchUrl(parsedTitle, parsedArtist),
+            cachedFullStreamUrl = checkCachedStreamUrl(parsedTitle, parsedArtist),
+        )
+    }
+
+    private fun trackDedupeKey(artist: String, title: String): String {
+        val normArtist = artist.lowercase(Locale.ROOT).trim()
+        val normTitle = title.replace(FEAT_CLEAN_REGEX, "").lowercase(Locale.ROOT).trim()
+        return "$normArtist|$normTitle"
+    }
+
     private fun computeExpiryMs(url: String, nowMs: Long): Long {
         val defaultExpiry = nowMs + DEFAULT_CACHE_TTL_MS
         val expireSec = Regex("""[?&]expire=(\d+)""").find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()
@@ -414,6 +608,11 @@ class OnlineSearchRepository @Inject constructor(
         private val EXPIRY_SAFETY_BUFFER_MS = TimeUnit.MINUTES.toMillis(5)
 
         private val ARTWORK_SIZE_REGEX = Regex("""\b\d+x\d+(?:bb)?\b""")
+        private val NOISE_SUFFIX_REGEX = Regex(
+            """\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|visualizer|lyric\s*video)|lyrics?|hd|4k|audio)\s*[\)\]]""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val FEAT_CLEAN_REGEX = Regex("""\s*[\(\[]\s*(?:feat\.?|ft\.?)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE)
 
         /**
          * Upgrades iTunes artwork URLs (e.g. `100x100bb.jpg` or `100x100.jpg`) to `600x600bb`.
