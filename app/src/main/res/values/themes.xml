@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="coda_bg_oled">#08080A</color>
+
+    <style name="Theme.Coda" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/coda_bg_oled</item>
+        <item name="android:colorBackground">@color/coda_bg_oled</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/coda_bg_oled</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

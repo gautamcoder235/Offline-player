@@ -1,0 +1,443 @@
+package com.coda.player.viewmodel
+
+import android.annotation.SuppressLint
+import android.content.Context
+import androidx.annotation.OptIn
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.util.UnstableApi
+import com.coda.player.core.audio.PlaybackController
+import com.coda.player.core.audio.timer.SleepTimerState
+import com.coda.player.core.library.LibraryRepository
+import com.coda.player.core.library.PlaylistRepository
+import com.coda.player.core.model.AudioOutputDevice
+import com.coda.player.core.model.EqualizerPreset
+import com.coda.player.core.model.EqualizerState
+import com.coda.player.core.model.LyricsDocument
+import com.coda.player.core.model.OnlineTrackResult
+import com.coda.player.core.model.PlaybackUiState
+import com.coda.player.core.model.QueueUiState
+import com.coda.player.core.model.SmartPlaybackStatus
+import com.coda.player.core.model.Track
+import com.coda.player.core.model.VisualizerFrame
+import com.coda.player.core.online.LyricsRepository
+import com.coda.player.core.online.OnlineSearchRepository
+import com.coda.player.core.ui.palette.ArtworkPaletteExtractor
+import com.coda.player.core.ui.palette.ExtractedArtworkPalette
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+import kotlin.math.roundToLong
+
+/**
+ * Primary playback, queue, equalizer, sleep-timer, visualizer, and lyrics ViewModel.
+ */
+@OptIn(UnstableApi::class)
+@HiltViewModel
+class PlayerViewModel(
+    @field:SuppressLint("StaticFieldLeak")
+    private val context: Context?,
+    private val playbackController: PlaybackController,
+    private val playlistRepository: PlaylistRepository,
+    private val libraryRepository: LibraryRepository,
+    private val onlineSearchRepository: OnlineSearchRepository,
+    private val lyricsRepository: LyricsRepository,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : ViewModel() {
+
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        playbackController: PlaybackController,
+        playlistRepository: PlaylistRepository,
+        libraryRepository: LibraryRepository,
+        onlineSearchRepository: OnlineSearchRepository,
+        lyricsRepository: LyricsRepository,
+    ) : this(
+        context = context,
+        playbackController = playbackController,
+        playlistRepository = playlistRepository,
+        libraryRepository = libraryRepository,
+        onlineSearchRepository = onlineSearchRepository,
+        lyricsRepository = lyricsRepository,
+        ioDispatcher = Dispatchers.IO,
+    )
+
+    val playbackState: StateFlow<PlaybackUiState> = playbackController.playbackState
+    val queueState: StateFlow<QueueUiState> = playbackController.queueState
+    val visualizerFrame: StateFlow<VisualizerFrame> = playbackController.visualizerFrame
+    val bassEnergy: StateFlow<Float> = playbackController.bassEnergy
+    val smartPlaybackStatus: StateFlow<SmartPlaybackStatus> = playbackController.smartPlaybackStatus
+    val audioDevices: StateFlow<List<AudioOutputDevice>> = playbackController.audioDevices
+    val equalizerState: StateFlow<EqualizerState> = playbackController.equalizerState
+
+    val sleepTimerRemainingMs: StateFlow<Long?> = playbackController.sleepTimerController.state
+        .map { state: SleepTimerState -> state.remainingSec?.let { it * 1000L } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = playbackController.sleepTimerController.state.value.remainingSec?.let { it * 1000L },
+        )
+
+    val sleepTimerPreset: StateFlow<Int?> = playbackController.sleepTimerController.state
+        .map { state: SleepTimerState -> state.selectedPresetMinutes }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = playbackController.sleepTimerController.state.value.selectedPresetMinutes,
+        )
+
+    val likedIds: StateFlow<Set<String>> = playlistRepository.likedTrackIds
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptySet(),
+        )
+
+    private val _lyricsDocument = MutableStateFlow<LyricsDocument?>(null)
+    val lyricsDocument: StateFlow<LyricsDocument?> = _lyricsDocument.asStateFlow()
+
+    private val _lyricsLoading = MutableStateFlow(false)
+    val lyricsLoading: StateFlow<Boolean> = _lyricsLoading.asStateFlow()
+
+    private val _useSynthesizedWordTimings = MutableStateFlow(true)
+    val useSynthesizedWordTimings: StateFlow<Boolean> = _useSynthesizedWordTimings.asStateFlow()
+
+    private val _artworkPalette = MutableStateFlow(ArtworkPaletteExtractor.DEFAULT_PALETTE)
+    val artworkPalette: StateFlow<ExtractedArtworkPalette> = _artworkPalette.asStateFlow()
+
+    private var activeOnlineTrack: OnlineTrackResult? = null
+    private var activeOnlineTrackId: String? = null
+    private var isActiveOnlineUpgraded: Boolean = false
+    private var onlineUpgradeJob: Job? = null
+    private var lyricsLoadJob: Job? = null
+    private var lastLyricsTrackId: String? = null
+
+    init {
+        observeCurrentTrackChanges()
+    }
+
+    private fun observeCurrentTrackChanges() {
+        viewModelScope.launch {
+            var hadNonNullTrack = false
+            playbackState
+                .map { it.currentTrack }
+                .distinctUntilChangedBy { track -> "${track?.id.orEmpty()}|${track?.coverArt.orEmpty()}" }
+                .collectLatest { track ->
+                    if (track == null) {
+                        _artworkPalette.value = ArtworkPaletteExtractor.DEFAULT_PALETTE
+                        if (hadNonNullTrack) {
+                            _lyricsDocument.value = null
+                            lastLyricsTrackId = null
+                        }
+                        hadNonNullTrack = false
+                        clearOnlineUpgradeTracking()
+                        return@collectLatest
+                    }
+                    hadNonNullTrack = true
+
+                    if (track.id != activeOnlineTrackId) {
+                        clearOnlineUpgradeTracking()
+                    }
+
+                    if (track.id != lastLyricsTrackId) {
+                        loadLyrics(track)
+                    }
+
+                    val appContext = context
+                    if (appContext != null && !track.coverArt.isNullOrBlank()) {
+                        _artworkPalette.value = ArtworkPaletteExtractor.extractFromUriOrPath(
+                            context = appContext,
+                            source = track.coverArt,
+                            cacheKey = "${track.id}_${track.coverArt}",
+                        )
+                    } else {
+                        _artworkPalette.value = ArtworkPaletteExtractor.DEFAULT_PALETTE
+                    }
+                }
+        }
+    }
+
+    fun play() = playbackController.play()
+
+    fun pause() = playbackController.pause()
+
+    fun togglePlayPause() = playbackController.togglePlayPause()
+
+    fun next() = playbackController.next()
+
+    fun previous() = playbackController.previous()
+
+    fun playTrack(
+        track: Track,
+        contextQueue: List<Track>? = null,
+        sourcePlaylistId: String? = null,
+    ) {
+        clearOnlineUpgradeTracking()
+        playbackController.playTrack(track, contextQueue, sourcePlaylistId)
+    }
+
+    fun playQueueTrack(index: Int) {
+        clearOnlineUpgradeTracking()
+        playbackController.playQueueTrack(index)
+    }
+
+    fun seekTo(positionMs: Long) {
+        playbackController.seekTo(positionMs)
+        val currentTrack = playbackState.value.currentTrack
+        if (positionMs > PREVIEW_UPGRADE_SEEK_THRESHOLD_MS &&
+            currentTrack != null &&
+            currentTrack.isOnline &&
+            !isActiveOnlineUpgraded
+        ) {
+            triggerOnlineUpgradeForCurrentTrack(currentTrack)
+        }
+    }
+
+    fun seekToSeconds(seconds: Double) {
+        seekTo((seconds * 1000.0).roundToLong().coerceAtLeast(0L))
+    }
+
+    fun setVolume(volume: Float) = playbackController.setVolume(volume)
+
+    fun toggleMute() = playbackController.toggleMute()
+
+    fun toggleShuffle() = playbackController.toggleShuffle()
+
+    fun cycleRepeat() = playbackController.cycleRepeat()
+
+    fun setPlaybackSpeed(speed: Float) = playbackController.setPlaybackSpeed(speed)
+
+    fun setPlaybackPitch(pitch: Float) = playbackController.setPlaybackPitch(pitch)
+
+    fun setSkipSilenceEnabled(enabled: Boolean) = playbackController.setSkipSilenceEnabled(enabled)
+
+    fun restoreLastTrackIfNeeded(tracks: List<Track>) =
+        playbackController.restoreLastTrackIfNeeded(tracks)
+
+    fun playFreshRandom(contextTracks: List<Track> = emptyList()): Track? {
+        val candidates = contextTracks.ifEmpty { libraryRepository.tracks.value }
+        return playbackController.playFreshRandom(candidates)
+    }
+
+    fun enqueueNext(tracks: List<Track>) = playbackController.enqueueNext(tracks)
+
+    fun enqueueAdd(tracks: List<Track>) = playbackController.enqueueAdd(tracks)
+
+    fun reorderUserQueue(from: Int, to: Int) = playbackController.reorderUserQueue(from, to)
+
+    fun removeFromQueue(queueId: String) = playbackController.removeFromQueue(queueId)
+
+    fun clearUserQueue() = playbackController.clearUserQueue()
+
+    fun setEqualizerBandGain(bandIndex: Int, gainDb: Float) =
+        playbackController.setEqualizerBandGain(bandIndex, gainDb)
+
+    fun setEqualizerGains(gains: List<Float>) = playbackController.setEqualizerGains(gains)
+
+    fun selectEqualizerPreset(preset: EqualizerPreset) = playbackController.selectPreset(preset)
+
+    fun setEqualizerEnabled(enabled: Boolean) = playbackController.setEqualizerEnabled(enabled)
+
+    fun resetEqualizer() = playbackController.selectPreset(EqualizerPreset.FLAT)
+
+    fun setSleepTimer(minutesOrEndOfTrack: Int?) =
+        playbackController.setSleepTimer(minutesOrEndOfTrack)
+
+    fun cancelSleepTimer() = playbackController.setSleepTimer(null)
+
+    fun selectAudioOutput(deviceId: String?) = playbackController.selectAudioOutput(deviceId)
+
+    fun toggleCurrentTrackLike() {
+        val track = playbackState.value.currentTrack ?: return
+        viewModelScope.launch(ioDispatcher) {
+            playlistRepository.toggleLike(track.id)
+        }
+    }
+
+    fun toggleTrackLike(trackId: String) {
+        viewModelScope.launch(ioDispatcher) {
+            playlistRepository.toggleLike(trackId)
+        }
+    }
+
+    fun setUseSynthesizedWordTimings(enabled: Boolean) {
+        _useSynthesizedWordTimings.value = enabled
+    }
+
+    fun toggleSynthesizedWordTimings() {
+        _useSynthesizedWordTimings.value = !_useSynthesizedWordTimings.value
+    }
+
+    /**
+     * Starts instant 30-second iTunes preview playback via [PlaybackController] while concurrently
+     * resolving the full-length stream URL via [OnlineSearchRepository.resolveFullStreamUrl] and
+     * upgrading the active deck seamlessly via [PlaybackController.upgradeActiveStream].
+     */
+    fun playOnlineTrackWithUpgrade(
+        onlineTrack: OnlineTrackResult,
+        contextTracks: List<Track>? = null,
+    ) {
+        onlineUpgradeJob?.cancel()
+
+        val cachedUrl = onlineTrack.cachedFullStreamUrl?.takeIf { it.isNotBlank() }
+            ?: onlineSearchRepository.checkCachedStreamUrl(onlineTrack)
+        val initialDomainTrack = onlineTrack.toDomainTrack(streamUrlOverride = cachedUrl)
+
+        activeOnlineTrack = onlineTrack
+        activeOnlineTrackId = initialDomainTrack.id
+
+        if (!cachedUrl.isNullOrBlank()) {
+            isActiveOnlineUpgraded = true
+            playbackController.playTrack(
+                track = initialDomainTrack,
+                contextQueue = contextTracks,
+                sourcePlaylistId = ONLINE_SEARCH_PLAYLIST_ID,
+            )
+            return
+        }
+
+        val hasPreview = !onlineTrack.previewUrl.isNullOrBlank()
+        isActiveOnlineUpgraded = false
+
+        if (hasPreview) {
+            playbackController.playTrack(
+                track = initialDomainTrack,
+                contextQueue = contextTracks,
+                sourcePlaylistId = ONLINE_SEARCH_PLAYLIST_ID,
+            )
+            launchBackgroundFullStreamUpgrade(onlineTrack, initialDomainTrack.id)
+        } else {
+            onlineUpgradeJob = viewModelScope.launch(ioDispatcher) {
+                val resolvedUrl = onlineSearchRepository.resolveFullStreamUrl(onlineTrack).getOrNull()
+                if (!resolvedUrl.isNullOrBlank()) {
+                    val playableTrack = onlineTrack.toDomainTrack(streamUrlOverride = resolvedUrl)
+                    withContext(Dispatchers.Main.immediate) {
+                        isActiveOnlineUpgraded = true
+                        playbackController.playTrack(
+                            track = playableTrack,
+                            contextQueue = contextTracks,
+                            sourcePlaylistId = ONLINE_SEARCH_PLAYLIST_ID,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun triggerOnlineUpgradeForCurrentTrack(currentTrack: Track) {
+        if (onlineUpgradeJob?.isActive == true || isActiveOnlineUpgraded) return
+        val candidate = activeOnlineTrack ?: OnlineTrackResult(
+            id = currentTrack.id.removePrefix("online_"),
+            trackName = currentTrack.title,
+            artistName = currentTrack.artist,
+            albumName = currentTrack.album,
+            previewUrl = currentTrack.previewUrl,
+            artworkUrl = currentTrack.coverArt,
+            durationMs = (currentTrack.durationSec * 1000.0).roundToLong(),
+        )
+        activeOnlineTrack = candidate
+        activeOnlineTrackId = currentTrack.id
+        launchBackgroundFullStreamUpgrade(candidate, currentTrack.id)
+    }
+
+    private fun launchBackgroundFullStreamUpgrade(
+        onlineTrack: OnlineTrackResult,
+        expectedTrackId: String,
+    ) {
+        onlineUpgradeJob?.cancel()
+        onlineUpgradeJob = viewModelScope.launch(ioDispatcher) {
+            val resolvedUrl = onlineSearchRepository.resolveFullStreamUrl(onlineTrack).getOrNull()
+                ?: return@launch
+            if (playbackState.value.currentTrack?.id == expectedTrackId && !isActiveOnlineUpgraded) {
+                val upgraded = playbackController.upgradeActiveStream(resolvedUrl)
+                if (upgraded) {
+                    isActiveOnlineUpgraded = true
+                }
+            }
+        }
+    }
+
+    private fun clearOnlineUpgradeTracking() {
+        onlineUpgradeJob?.cancel()
+        onlineUpgradeJob = null
+        activeOnlineTrack = null
+        activeOnlineTrackId = null
+        isActiveOnlineUpgraded = false
+    }
+
+    fun loadLyrics(track: Track, forceReload: Boolean = false) {
+        if (!forceReload && track.id == lastLyricsTrackId && _lyricsDocument.value != null) {
+            return
+        }
+        lastLyricsTrackId = track.id
+        lyricsLoadJob?.cancel()
+        lyricsLoadJob = viewModelScope.launch(ioDispatcher) {
+            _lyricsLoading.value = true
+            try {
+                val doc = runCatching { lyricsRepository.loadLyrics(track) }.getOrNull()
+                if (lastLyricsTrackId == track.id) {
+                    _lyricsDocument.value = doc
+                }
+            } finally {
+                if (lastLyricsTrackId == track.id) {
+                    _lyricsLoading.value = false
+                }
+            }
+        }
+    }
+
+    fun saveLrc(track: Track, rawLrc: String) {
+        viewModelScope.launch(ioDispatcher) {
+            val result = lyricsRepository.saveLrc(track, rawLrc)
+            result.onSuccess { doc ->
+                if (playbackState.value.currentTrack?.id == track.id || lastLyricsTrackId == track.id) {
+                    lastLyricsTrackId = track.id
+                    _lyricsDocument.value = doc
+                }
+                playbackController.updateTrackMetadata(track.copy(lyrics = rawLrc))
+            }
+        }
+    }
+
+    companion object {
+        const val PREVIEW_UPGRADE_SEEK_THRESHOLD_MS = 28_000L
+        const val ONLINE_SEARCH_PLAYLIST_ID = "online_search"
+
+        fun OnlineTrackResult.toDomainTrack(streamUrlOverride: String? = null): Track {
+            val resolvedStream = streamUrlOverride?.takeIf { it.isNotBlank() }
+                ?: cachedFullStreamUrl?.takeIf { it.isNotBlank() }
+                ?: previewUrl.orEmpty()
+            val sec = (durationMs / 1000.0).coerceAtLeast(0.0)
+            val totalSec = sec.toInt()
+            val formatted = if (totalSec > 0) "${totalSec / 60}:${(totalSec % 60).toString().padStart(2, '0')}" else "--:--"
+            val trackId = if (id.startsWith("online_")) id else "online_$id"
+            return Track(
+                id = trackId,
+                filePath = "",
+                title = trackName,
+                artist = artistName,
+                album = albumName.ifBlank { "Online Music" },
+                durationSec = sec,
+                durationStr = formatted,
+                coverArt = artworkUrl,
+                streamUrl = resolvedStream,
+                previewUrl = previewUrl,
+                isOnline = true,
+            )
+        }
+    }
+}

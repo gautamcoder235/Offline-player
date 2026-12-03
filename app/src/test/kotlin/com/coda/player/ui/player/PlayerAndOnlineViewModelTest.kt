@@ -1,0 +1,572 @@
+package com.coda.player.ui.player
+
+import androidx.media3.common.util.UnstableApi
+import com.coda.player.core.audio.PlaybackController
+import com.coda.player.core.audio.engine.AudioOutputManager
+import com.coda.player.core.audio.smart.SmartPlaybackMonitor
+import com.coda.player.core.audio.timer.SleepTimerController
+import com.coda.player.core.audio.timer.SleepTimerState
+import com.coda.player.core.database.SettingsRepository
+import com.coda.player.core.library.LibraryRepository
+import com.coda.player.core.library.PlaylistRepository
+import com.coda.player.core.model.AccentPreset
+import com.coda.player.core.model.AppSettings
+import com.coda.player.core.model.AudioOutputDevice
+import com.coda.player.core.model.DownloadTaskState
+import com.coda.player.core.model.EqualizerState
+import com.coda.player.core.model.LyricLine
+import com.coda.player.core.model.LyricsDocument
+import com.coda.player.core.model.OnlineTrackResult
+import com.coda.player.core.model.PlaybackUiState
+import com.coda.player.core.model.Playlist
+import com.coda.player.core.model.QueueUiState
+import com.coda.player.core.model.SmartPlaybackSettings
+import com.coda.player.core.model.SmartPlaybackStatus
+import com.coda.player.core.model.ThemeAppearance
+import com.coda.player.core.model.ThemeConfig
+import com.coda.player.core.model.Track
+import com.coda.player.core.model.UpdateCheckResult
+import com.coda.player.core.model.UpdateStatus
+import com.coda.player.core.model.VisualizerFrame
+import com.coda.player.core.online.AppUpdateRepository
+import com.coda.player.core.online.DownloadCompletionEvent
+import com.coda.player.core.online.DownloaderRepository
+import com.coda.player.core.online.LyricsRepository
+import com.coda.player.core.online.OnlineSearchRepository
+import com.coda.player.viewmodel.OnlineAndSettingsViewModel
+import com.coda.player.viewmodel.PlayerViewModel
+import com.google.common.truth.Truth.assertThat
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainDispatcherRule(
+    val dispatcher: TestDispatcher = StandardTestDispatcher(),
+) : TestWatcher() {
+    override fun starting(description: Description) {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    override fun finished(description: Description) {
+        Dispatchers.resetMain()
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@UnstableApi
+class PlayerAndOnlineViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private fun createMockPlayerEnv(): PlayerEnv {
+        val playbackState = MutableStateFlow(PlaybackUiState())
+        val queueState = MutableStateFlow(QueueUiState())
+        val visualizerFrame = MutableStateFlow(VisualizerFrame())
+        val bassEnergy = MutableStateFlow(0f)
+        val smartStatus = MutableStateFlow(SmartPlaybackStatus())
+        val audioDevices = MutableStateFlow<List<AudioOutputDevice>>(emptyList())
+        val eqState = MutableStateFlow(EqualizerState())
+        val sleepState = MutableStateFlow(SleepTimerState())
+        val sleepController = mockk<SleepTimerController>(relaxed = true) {
+            every { state } returns sleepState
+        }
+
+        val playbackController = mockk<PlaybackController>(relaxed = true) {
+            every { this@mockk.playbackState } returns playbackState
+            every { this@mockk.queueState } returns queueState
+            every { this@mockk.visualizerFrame } returns visualizerFrame
+            every { this@mockk.bassEnergy } returns bassEnergy
+            every { this@mockk.smartPlaybackStatus } returns smartStatus
+            every { this@mockk.audioDevices } returns audioDevices
+            every { this@mockk.equalizerState } returns eqState
+            every { this@mockk.sleepTimerController } returns sleepController
+        }
+        val playlistRepo = mockk<PlaylistRepository>(relaxed = true) {
+            every { likedTrackIds } returns MutableStateFlow(emptySet())
+            every { playlists } returns MutableStateFlow(emptyList())
+        }
+        val libraryRepo = mockk<LibraryRepository>(relaxed = true) {
+            every { tracks } returns MutableStateFlow(emptyList())
+            every { isScanning } returns MutableStateFlow(false)
+        }
+        val onlineSearchRepo = mockk<OnlineSearchRepository>(relaxed = true) {
+            every { checkCachedStreamUrl(any<OnlineTrackResult>()) } returns null
+        }
+        val lyricsRepo = mockk<LyricsRepository>(relaxed = true)
+
+        return PlayerEnv(
+            playbackState = playbackState,
+            playbackController = playbackController,
+            playlistRepo = playlistRepo,
+            libraryRepo = libraryRepo,
+            onlineSearchRepo = onlineSearchRepo,
+            lyricsRepo = lyricsRepo,
+        )
+    }
+
+    private data class PlayerEnv(
+        val playbackState: MutableStateFlow<PlaybackUiState>,
+        val playbackController: PlaybackController,
+        val playlistRepo: PlaylistRepository,
+        val libraryRepo: LibraryRepository,
+        val onlineSearchRepo: OnlineSearchRepository,
+        val lyricsRepo: LyricsRepository,
+    )
+
+    @Test
+    fun playOnlineTrackWithUpgrade_startsPreviewImmediatelyThenUpgradesActiveStream() = runTest {
+        val env = createMockPlayerEnv()
+        val deferredFullUrl = CompletableDeferred<Result<String>>()
+        val onlineTrack = OnlineTrackResult(
+            id = "991",
+            trackName = "Midnight City",
+            artistName = "M83",
+            albumName = "Hurry Up",
+            previewUrl = "https://audio-ssl.itunes.apple.com/preview_30s.m4a",
+            artworkUrl = "https://example.com/art.jpg",
+            durationMs = 243_000L,
+        )
+
+        val playedSlot = slot<Track>()
+        every { env.playbackController.playTrack(capture(playedSlot), any(), any()) } answers {
+            env.playbackState.value = PlaybackUiState(currentTrack = playedSlot.captured, isPlaying = true)
+        }
+        coEvery { env.onlineSearchRepo.resolveFullStreamUrl(onlineTrack) } coAnswers {
+            deferredFullUrl.await()
+        }
+        coEvery { env.playbackController.upgradeActiveStream("https://cdn.example.com/full.m4a") } returns true
+
+        val vm = PlayerViewModel(
+            context = null,
+            playbackController = env.playbackController,
+            playlistRepository = env.playlistRepo,
+            libraryRepository = env.libraryRepo,
+            onlineSearchRepository = env.onlineSearchRepo,
+            lyricsRepository = env.lyricsRepo,
+            ioDispatcher = mainDispatcherRule.dispatcher,
+        )
+
+        vm.playOnlineTrackWithUpgrade(onlineTrack)
+        // Preview starts before full stream resolution completes
+        verify(exactly = 1) {
+            env.playbackController.playTrack(
+                match { it.id == "online_991" && it.streamUrl == "https://audio-ssl.itunes.apple.com/preview_30s.m4a" },
+                any(),
+                PlayerViewModel.ONLINE_SEARCH_PLAYLIST_ID,
+            )
+        }
+
+        deferredFullUrl.complete(Result.success("https://cdn.example.com/full.m4a"))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            env.playbackController.upgradeActiveStream("https://cdn.example.com/full.m4a")
+        }
+    }
+
+    @Test
+    fun seekPast28s_triggersFullStreamUpgradeWhenStillOnPreview() = runTest {
+        val env = createMockPlayerEnv()
+        val onlineTrack = OnlineTrackResult(
+            id = "404",
+            trackName = "Starlight",
+            artistName = "Muse",
+            albumName = "Black Holes",
+            previewUrl = "https://audio-ssl.itunes.apple.com/starlight_preview.m4a",
+            durationMs = 240_000L,
+        )
+
+        val playedSlot = slot<Track>()
+        every { env.playbackController.playTrack(capture(playedSlot), any(), any()) } answers {
+            env.playbackState.value = PlaybackUiState(currentTrack = playedSlot.captured, isPlaying = true)
+        }
+        // First resolution fails; seeking >28s retries and succeeds
+        coEvery { env.onlineSearchRepo.resolveFullStreamUrl(any()) } returnsMany listOf(
+            Result.failure(RuntimeException("Transient network error")),
+            Result.success("https://cdn.example.com/starlight_full.m4a"),
+        )
+        coEvery { env.playbackController.upgradeActiveStream("https://cdn.example.com/starlight_full.m4a") } returns true
+
+        val vm = PlayerViewModel(
+            context = null,
+            playbackController = env.playbackController,
+            playlistRepository = env.playlistRepo,
+            libraryRepository = env.libraryRepo,
+            onlineSearchRepository = env.onlineSearchRepo,
+            lyricsRepository = env.lyricsRepo,
+            ioDispatcher = mainDispatcherRule.dispatcher,
+        )
+
+        vm.playOnlineTrackWithUpgrade(onlineTrack)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { env.playbackController.upgradeActiveStream(any()) }
+
+        vm.seekTo(29_000L)
+        advanceUntilIdle()
+
+        verify { env.playbackController.seekTo(29_000L) }
+        coVerify(exactly = 1) {
+            env.playbackController.upgradeActiveStream("https://cdn.example.com/starlight_full.m4a")
+        }
+    }
+
+    @Test
+    fun loadLyricsAndSaveLrc_updatesDocumentAndTrackMetadata() = runTest {
+        val env = createMockPlayerEnv()
+        val track = Track(
+            id = "t_lrc",
+            filePath = "/music/song.mp3",
+            title = "Echoes",
+            artist = "Artist",
+            album = "Album",
+        )
+        val initialDoc = LyricsDocument(
+            isSynced = true,
+            lines = listOf(LyricLine(1.0, "Hello world")),
+            rawText = "[00:01.00] Hello world",
+            source = "lrclib",
+        )
+        val editedRaw = "[00:02.00] Edited lyric line"
+        val savedDoc = LyricsDocument(
+            isSynced = true,
+            lines = listOf(LyricLine(2.0, "Edited lyric line")),
+            rawText = editedRaw,
+            source = "lrc_file",
+        )
+
+        coEvery { env.lyricsRepo.loadLyrics(track) } returns initialDoc
+        coEvery { env.lyricsRepo.saveLrc(track, editedRaw) } returns Result.success(savedDoc)
+
+        val vm = PlayerViewModel(
+            context = null,
+            playbackController = env.playbackController,
+            playlistRepository = env.playlistRepo,
+            libraryRepository = env.libraryRepo,
+            onlineSearchRepository = env.onlineSearchRepo,
+            lyricsRepository = env.lyricsRepo,
+            ioDispatcher = mainDispatcherRule.dispatcher,
+        )
+
+        vm.loadLyrics(track)
+        advanceUntilIdle()
+        assertThat(vm.lyricsDocument.value).isEqualTo(initialDoc)
+        assertThat(vm.lyricsLoading.value).isFalse()
+
+        vm.saveLrc(track, editedRaw)
+        advanceUntilIdle()
+        assertThat(vm.lyricsDocument.value).isEqualTo(savedDoc)
+        verify {
+            env.playbackController.updateTrackMetadata(match { it.id == "t_lrc" && it.lyrics == editedRaw })
+        }
+    }
+
+    @Test
+    fun downloaderCompletion_rescansLibraryAndCreatesPlaylistForCollections() = runTest {
+        val completedFlow = MutableSharedFlow<DownloadCompletionEvent>(extraBufferCapacity = 8)
+        val downloadQueueFlow = MutableStateFlow<List<DownloadTaskState>>(emptyList())
+        val logsFlow = MutableStateFlow<List<String>>(emptyList())
+        val libraryTracksFlow = MutableStateFlow<List<Track>>(emptyList())
+
+        val scannedTrack1 = Track(
+            id = "tr_1",
+            filePath = "/downloads/track1.m4a",
+            title = "Track One",
+            artist = "Artist",
+            album = "Album",
+        )
+        val scannedTrack2 = Track(
+            id = "tr_2",
+            filePath = "/downloads/track2.m4a",
+            title = "Track Two",
+            artist = "Artist",
+            album = "Album",
+        )
+
+        val downloaderRepo = mockk<DownloaderRepository>(relaxed = true) {
+            every { downloadQueue } returns downloadQueueFlow
+            every { logs } returns logsFlow
+            every { completedDownloads } returns completedFlow
+        }
+        val libraryRepo = mockk<LibraryRepository>(relaxed = true) {
+            every { tracks } returns libraryTracksFlow
+            every { isScanning } returns MutableStateFlow(false)
+            coEvery { scanLibrary(any(), any(), any()) } returns listOf(scannedTrack1, scannedTrack2)
+        }
+        val playlistRepo = mockk<PlaylistRepository>(relaxed = true) {
+            every { playlists } returns MutableStateFlow(emptyList())
+            coEvery { createPlaylist(any(), any(), any(), any(), any()) } returns Playlist(
+                id = "pl_1",
+                name = "Roadtrip Mix",
+                trackIds = listOf("tr_1", "tr_2"),
+            )
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true) {
+            every { appSettings } returns MutableStateFlow(AppSettings())
+            every { smartPlaybackSettings } returns MutableStateFlow(SmartPlaybackSettings())
+            every { themeConfig } returns MutableStateFlow(ThemeConfig())
+        }
+        val smartMonitor = mockk<SmartPlaybackMonitor>(relaxed = true) {
+            every { status } returns MutableStateFlow(SmartPlaybackStatus())
+        }
+        val outputManager = mockk<AudioOutputManager>(relaxed = true) {
+            every { audioDevices } returns MutableStateFlow(emptyList())
+        }
+        val playbackController = mockk<PlaybackController>(relaxed = true)
+        val onlineSearchRepo = mockk<OnlineSearchRepository>(relaxed = true)
+        val updateRepo = mockk<AppUpdateRepository>(relaxed = true)
+
+        @Suppress("UNUSED_VARIABLE")
+        val vm = OnlineAndSettingsViewModel(
+            onlineSearchRepository = onlineSearchRepo,
+            downloaderRepository = downloaderRepo,
+            libraryRepository = libraryRepo,
+            playlistRepository = playlistRepo,
+            settingsRepository = settingsRepo,
+            appUpdateRepository = updateRepo,
+            smartPlaybackMonitor = smartMonitor,
+            audioOutputManager = outputManager,
+            playbackController = playbackController,
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            autoLoadInitialChip = false,
+        )
+        advanceUntilIdle()
+
+        completedFlow.emit(
+            DownloadCompletionEvent.BatchCompleted(
+                taskId = "task_1",
+                totalCount = 2,
+                succeededCount = 2,
+                failedCount = 0,
+                outputUrisOrPaths = listOf("/downloads/track1.m4a", "/downloads/track2.m4a"),
+                isCollection = true,
+                playlistName = "Roadtrip Mix",
+            ),
+        )
+        advanceUntilIdle()
+
+        coVerify(atLeast = 1) { libraryRepo.scanLibrary(any(), any(), any()) }
+        coVerify(exactly = 1) {
+            playlistRepo.createPlaylist(
+                name = "Roadtrip Mix",
+                description = any(),
+                trackIds = listOf("tr_1", "tr_2"),
+                coverColor = any(),
+                coverImageBytes = any(),
+            )
+        }
+    }
+
+    @Test
+    fun settingsUpdates_delegateThemeCrossfadeSmartPauseAndUpdateChecks() = runTest {
+        val themeFlow = MutableStateFlow(ThemeConfig())
+        val smartSettingsFlow = MutableStateFlow(SmartPlaybackSettings())
+
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true) {
+            every { appSettings } returns MutableStateFlow(AppSettings())
+            every { smartPlaybackSettings } returns smartSettingsFlow
+            every { themeConfig } returns themeFlow
+            coEvery { updateThemeConfig(any()) } coAnswers {
+                val transform = firstArg<(ThemeConfig) -> ThemeConfig>()
+                themeFlow.value = transform(themeFlow.value)
+            }
+        }
+        val playbackController = mockk<PlaybackController>(relaxed = true)
+        val updateRepo = mockk<AppUpdateRepository>(relaxed = true) {
+            coEvery { checkForUpdates(any()) } returns UpdateCheckResult(
+                status = UpdateStatus.UPDATE_AVAILABLE,
+                currentVersion = "0.1.14",
+                latestVersion = "0.2.0",
+            )
+        }
+
+        val vm = OnlineAndSettingsViewModel(
+            onlineSearchRepository = mockk(relaxed = true),
+            downloaderRepository = mockk(relaxed = true) {
+                every { downloadQueue } returns MutableStateFlow(emptyList())
+                every { logs } returns MutableStateFlow(emptyList())
+                every { completedDownloads } returns MutableSharedFlow()
+            },
+            libraryRepository = mockk(relaxed = true) {
+                every { tracks } returns MutableStateFlow(emptyList())
+                every { isScanning } returns MutableStateFlow(false)
+            },
+            playlistRepository = mockk(relaxed = true) {
+                every { playlists } returns MutableStateFlow(emptyList())
+            },
+            settingsRepository = settingsRepo,
+            appUpdateRepository = updateRepo,
+            smartPlaybackMonitor = mockk(relaxed = true) {
+                every { status } returns MutableStateFlow(SmartPlaybackStatus())
+            },
+            audioOutputManager = mockk(relaxed = true) {
+                every { audioDevices } returns MutableStateFlow(emptyList())
+            },
+            playbackController = playbackController,
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            autoLoadInitialChip = false,
+        )
+        advanceUntilIdle()
+
+        vm.setThemeAppearance(ThemeAppearance.AURA_GLASS)
+        vm.setAccentPreset(AccentPreset.CYAN)
+        advanceUntilIdle()
+        assertThat(themeFlow.value.appearance).isEqualTo(ThemeAppearance.AURA_GLASS)
+        assertThat(themeFlow.value.accentPreset).isEqualTo(AccentPreset.CYAN)
+
+        vm.setCrossfadeSeconds(4.3f) // snaps to 4.5s
+        verify { playbackController.setCrossfadeSeconds(4.5f) }
+
+        vm.toggleExcludedUsage("navigation")
+        verify {
+            playbackController.updateSmartPlaybackSettings(
+                match { "navigation" in it.excludedApplications },
+            )
+        }
+
+        vm.checkForUpdates()
+        advanceUntilIdle()
+        assertThat(vm.updateCheckResult.value.status).isEqualTo(UpdateStatus.UPDATE_AVAILABLE)
+        assertThat(vm.updateCheckResult.value.latestVersion).isEqualTo("0.2.0")
+    }
+
+    @Test
+    fun playOnlineTrackWithUpgrade_withoutPreview_dispatchesPlayTrackToMainThread() = runTest {
+        val env = createMockPlayerEnv()
+        val ioExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "CodaTestIoThread") }
+        val customIoDispatcher = ioExecutor.asCoroutineDispatcher()
+        val mainExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "CodaTestMainThread") }
+        val customMainDispatcher = mainExecutor.asCoroutineDispatcher()
+        Dispatchers.setMain(customMainDispatcher)
+
+        try {
+            val onlineTrack = OnlineTrackResult(
+                id = "777",
+                trackName = "No Preview Song",
+                artistName = "Synthwave Artist",
+                albumName = "Night Drive",
+                previewUrl = "",
+                durationMs = 210_000L,
+            )
+
+            var resolveThread: String? = null
+            var playTrackThread: String? = null
+            val playedLatch = CountDownLatch(1)
+
+            coEvery { env.onlineSearchRepo.resolveFullStreamUrl(onlineTrack) } coAnswers {
+                resolveThread = Thread.currentThread().name
+                Result.success("https://cdn.example.com/no_preview_full.m4a")
+            }
+            every { env.playbackController.playTrack(any(), any(), any()) } answers {
+                playTrackThread = Thread.currentThread().name
+                playedLatch.countDown()
+            }
+
+            val vm = PlayerViewModel(
+                context = null,
+                playbackController = env.playbackController,
+                playlistRepository = env.playlistRepo,
+                libraryRepository = env.libraryRepo,
+                onlineSearchRepository = env.onlineSearchRepo,
+                lyricsRepository = env.lyricsRepo,
+                ioDispatcher = customIoDispatcher,
+            )
+
+            vm.playOnlineTrackWithUpgrade(onlineTrack)
+            assertThat(playedLatch.await(3, TimeUnit.SECONDS)).isTrue()
+            assertThat(resolveThread).startsWith("CodaTestIoThread")
+            assertThat(playTrackThread).startsWith("CodaTestMainThread")
+            verify(exactly = 1) {
+                env.playbackController.playTrack(
+                    match { it.id == "online_777" && it.streamUrl == "https://cdn.example.com/no_preview_full.m4a" },
+                    any(),
+                    PlayerViewModel.ONLINE_SEARCH_PLAYLIST_ID,
+                )
+            }
+        } finally {
+            Dispatchers.setMain(mainDispatcherRule.dispatcher)
+            customIoDispatcher.close()
+            customMainDispatcher.close()
+        }
+    }
+
+    @Test
+    fun playerAndSettingsViewModels_delegatePlaybackSpeedPitchAndSkipSilence() = runTest {
+        val env = createMockPlayerEnv()
+        val playerVm = PlayerViewModel(
+            context = null,
+            playbackController = env.playbackController,
+            playlistRepository = env.playlistRepo,
+            libraryRepository = env.libraryRepo,
+            onlineSearchRepository = env.onlineSearchRepo,
+            lyricsRepository = env.lyricsRepo,
+            ioDispatcher = mainDispatcherRule.dispatcher,
+        )
+
+        playerVm.setPlaybackSpeed(1.5f)
+        playerVm.setPlaybackPitch(1.1f)
+        playerVm.setSkipSilenceEnabled(true)
+
+        verify { env.playbackController.setPlaybackSpeed(1.5f) }
+        verify { env.playbackController.setPlaybackPitch(1.1f) }
+        verify { env.playbackController.setSkipSilenceEnabled(true) }
+
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true) {
+            every { appSettings } returns MutableStateFlow(AppSettings())
+            every { smartPlaybackSettings } returns MutableStateFlow(SmartPlaybackSettings())
+            every { themeConfig } returns MutableStateFlow(ThemeConfig())
+        }
+        val settingsController = mockk<PlaybackController>(relaxed = true) {
+            every { playbackState } returns MutableStateFlow(PlaybackUiState())
+        }
+        val settingsVm = OnlineAndSettingsViewModel(
+            onlineSearchRepository = mockk(relaxed = true),
+            downloaderRepository = mockk(relaxed = true) {
+                every { downloadQueue } returns MutableStateFlow(emptyList())
+                every { logs } returns MutableStateFlow(emptyList())
+                every { completedDownloads } returns MutableSharedFlow()
+            },
+            libraryRepository = env.libraryRepo,
+            playlistRepository = env.playlistRepo,
+            settingsRepository = settingsRepo,
+            appUpdateRepository = mockk(relaxed = true),
+            smartPlaybackMonitor = mockk(relaxed = true) {
+                every { status } returns MutableStateFlow(SmartPlaybackStatus())
+            },
+            audioOutputManager = mockk(relaxed = true) {
+                every { audioDevices } returns MutableStateFlow(emptyList())
+            },
+            playbackController = settingsController,
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            autoLoadInitialChip = false,
+        )
+
+        settingsVm.setPlaybackSpeed(1.25f)
+        settingsVm.setSkipSilenceEnabled(true)
+        verify { settingsController.setPlaybackSpeed(1.25f) }
+        verify { settingsController.setSkipSilenceEnabled(true) }
+    }
+}
