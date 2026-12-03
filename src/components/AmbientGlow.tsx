@@ -2,7 +2,23 @@ import React, { useEffect, useRef, useState } from 'react';
 import { usePlayer } from '../context/PlayerContext';
 import { getTrackColor } from '../utils/helpers';
 import { extractPalette, DEFAULT_PALETTE, type Palette } from '../utils/palette';
-import { useBassLevel } from '../hooks/useBassLevel';
+import { AccentColor } from '../types';
+
+const ACCENT_AMBIENT_PALETTES: Record<AccentColor, Palette> = {
+  emerald: DEFAULT_PALETTE,
+  gold: {
+    colors: ['hsl(38 72% 42%)', 'hsl(45 68% 38%)', 'hsl(28 60% 34%)'],
+    accent: '#E5B869',
+  },
+  slate: {
+    colors: ['hsl(215 24% 44%)', 'hsl(222 18% 36%)', 'hsl(206 28% 48%)'],
+    accent: '#F8FAFC',
+  },
+  cyan: {
+    colors: ['hsl(194 80% 42%)', 'hsl(206 74% 38%)', 'hsl(182 70% 36%)'],
+    accent: '#00C2FF',
+  },
+};
 
 const FADE_MS = 1400;
 
@@ -118,8 +134,7 @@ const AuraLayer = React.memo<{ palette: Palette; paused: boolean; reduceEffects:
               height: b.height,
               borderRadius: b.borderRadius,
               background: makeGaussianGradient(color),
-              mixBlendMode: 'screen',
-              animation: `${b.anim} ${b.dur} ease-in-out infinite alternate`,
+              animation: reduceEffects ? 'none' : `${b.anim} ${b.dur} ease-in-out infinite alternate`,
               animationPlayState: paused ? 'paused' : 'running',
               transform: 'translate3d(0, 0, 0)',
               backfaceVisibility: 'hidden',
@@ -133,35 +148,35 @@ const AuraLayer = React.memo<{ palette: Palette; paused: boolean; reduceEffects:
 });
 
 export const AmbientGlow: React.FC<{ reduceEffects?: boolean }> = ({ reduceEffects = false }) => {
-  const { currentTrack, isPlaying, themeAppearance, coverMap } = usePlayer();
+  const { currentTrack, isPlaying, themeAppearance, accentColor, coverMap } = usePlayer();
   const isGlass = themeAppearance === 'aura_glass';
   const pulseRef = useRef<HTMLDivElement>(null);
   const nextId = useRef(0);
+  const accentFallback = ACCENT_AMBIENT_PALETTES[accentColor] || DEFAULT_PALETTE;
   const [layers, setLayers] = useState<Layer[]>(() => [
-    { id: 0, palette: DEFAULT_PALETTE }
+    { id: 0, palette: accentFallback }
   ]);
 
   const trackKey = currentTrack ? `${currentTrack.title}|${currentTrack.artist}` : null;
   const cover = currentTrack ? (coverMap[currentTrack.id] || currentTrack.cover_art || null) : null;
   const fallbackGlow = currentTrack ? getTrackColor(currentTrack.title, currentTrack.artist).glow : null;
 
-  useBassLevel(pulseRef, isPlaying && !reduceEffects);
-
   useEffect(() => {
-    if (!trackKey) return;
+    if (!isGlass) return;
     let cancelled = false;
 
     (async () => {
       let palette: Palette;
-      if (cover) {
-        palette = await extractPalette(cover, trackKey);
-      } else if (fallbackGlow) {
+      if (cover && trackKey) {
+        const extracted = await extractPalette(cover, trackKey);
+        palette = extracted === DEFAULT_PALETTE ? accentFallback : extracted;
+      } else if (fallbackGlow && trackKey) {
         palette = {
-          colors: [fallbackGlow, DEFAULT_PALETTE.colors[0], DEFAULT_PALETTE.colors[1]],
-          accent: fallbackGlow,
+          colors: [accentFallback.colors[0], fallbackGlow, accentFallback.colors[1]],
+          accent: accentFallback.accent,
         };
       } else {
-        palette = DEFAULT_PALETTE;
+        palette = accentFallback;
       }
       if (cancelled) return;
 
@@ -174,7 +189,12 @@ export const AmbientGlow: React.FC<{ reduceEffects?: boolean }> = ({ reduceEffec
     })();
 
     return () => { cancelled = true; };
-  }, [trackKey, cover, fallbackGlow]);
+  }, [isGlass, trackKey, cover, fallbackGlow, accentFallback]);
+
+  // Classic Obsidian mode renders pure dark obsidian without floating ambient color bleed
+  if (!isGlass) {
+    return null;
+  }
 
   return (
     <div
@@ -210,27 +230,21 @@ export const AmbientGlow: React.FC<{ reduceEffects?: boolean }> = ({ reduceEffec
         }
       `}</style>
 
-      {/* Outer div: play/pause dimming with single unified high-efficiency blur filter */}
+      {/* Outer div: compositor-friendly Gaussian blobs without expensive full-screen CSS filter blur */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
           opacity: isGlass
-            ? (isPlaying ? 0.72 : 0.32)
-            : (isPlaying ? 0.32 : 0.12),
+            ? (isPlaying ? 0.78 : 0.44)
+            : (isPlaying ? 0.30 : 0.12),
           transition: 'opacity 800ms ease-in-out',
-          filter: reduceEffects ? 'none' : 'blur(80px) saturate(140%)',
           willChange: 'opacity',
         }}
       >
-        {/* Inner div: responsive acoustic bass pulse */}
+        {/* Inner div: static composited layer */}
         <div
           ref={pulseRef}
           className="absolute inset-0"
-          style={{
-            opacity: 'calc(0.78 + var(--bass, 0) * 0.22)',
-            transform: 'scale(calc(1 + var(--bass, 0) * 0.04))',
-            willChange: 'transform, opacity',
-          }}
         >
           {layers.map((l) => (
             <AuraLayer
@@ -243,15 +257,28 @@ export const AmbientGlow: React.FC<{ reduceEffects?: boolean }> = ({ reduceEffec
         </div>
       </div>
 
+      {/* Subtle frosted micro-grain texture to eliminate 8-bit dark gradient banding */}
+      {!reduceEffects && (
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            opacity: isGlass ? 0.032 : 0.018,
+            backgroundImage:
+              "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='120' height='120' filter='url(%23n)' opacity='1'/></svg>\")",
+            backgroundRepeat: 'repeat',
+          }}
+        />
+      )}
+
       {/* Radial Obsidian Vignette & Contrast Shield:
           Protects foreground text legibility while letting the ambient glow halo gracefully around the window */}
       <div
         className={`absolute inset-0 transition-opacity duration-500 pointer-events-none ${
-          isGlass ? 'opacity-65' : 'opacity-100'
+          isGlass ? 'opacity-55' : 'opacity-100'
         }`}
         style={{
           background: isGlass
-            ? 'radial-gradient(ellipse 110% 90% at 50% 50%, transparent 40%, rgba(7, 6, 10, 0.35) 75%, rgba(7, 6, 10, 0.75) 100%)'
+            ? 'radial-gradient(ellipse 115% 95% at 50% 50%, transparent 45%, rgba(7, 6, 10, 0.28) 78%, rgba(7, 6, 10, 0.68) 100%)'
             : 'radial-gradient(ellipse 110% 90% at 50% 50%, transparent 20%, rgba(7, 6, 10, 0.55) 60%, rgba(7, 6, 10, 0.92) 100%)',
         }}
       />

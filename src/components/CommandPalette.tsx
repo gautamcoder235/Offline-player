@@ -114,7 +114,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'act-theater',
         category: 'Actions',
         title: 'Open Now Playing Theater',
-        subtitle: 'Full-screen album artwork & karaoke lyrics split view',
+        subtitle: 'Artwork & lyrics view',
         icon: <Maximize2 className="w-4 h-4 text-[var(--accent)]" />,
         onSelect: () => onOpenTheater(),
       },
@@ -122,7 +122,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'act-lyrics',
         category: 'Actions',
         title: 'Go to Live Karaoke Lyrics',
-        subtitle: 'View word-by-word synchronized lyrics',
+        subtitle: 'Synchronized lyrics',
         icon: <Mic2 className="w-4 h-4 text-[#94A3B8]" />,
         onSelect: () => onNavigateView('lyrics'),
       },
@@ -130,7 +130,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'act-mini',
         category: 'Actions',
         title: 'Toggle Floating Mini Player',
-        subtitle: 'Switch compact always-on-top player window',
+        subtitle: 'Compact always-on-top window',
         shortcut: 'Ctrl+M',
         icon: <PictureInPicture2 className="w-4 h-4 text-[#94A3B8]" />,
         onSelect: () => toggleMiniPlayer(),
@@ -139,7 +139,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'act-queue',
         category: 'Actions',
         title: 'Toggle Play Queue Drawer',
-        subtitle: 'View or reorder upcoming tracks',
+        subtitle: 'View or reorder queue',
         icon: <ListMusic className="w-4 h-4 text-[#94A3B8]" />,
         onSelect: () => onToggleQueue(),
       },
@@ -147,7 +147,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'act-theme',
         category: 'Actions',
         title: `Switch Appearance to ${themeAppearance === 'aura_glass' ? 'Studio Dark' : 'Aura Glass'}`,
-        subtitle: 'Toggle translucent adaptive ambient surfaces',
+        subtitle: 'Change appearance theme',
         icon: <Sparkles className="w-4 h-4 text-[var(--accent)]" />,
         onSelect: () => setThemeAppearance(themeAppearance === 'aura_glass' ? 'default' : 'aura_glass'),
       },
@@ -155,7 +155,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'act-eq',
         category: 'Actions',
         title: 'Open 5-Band Equalizer',
-        subtitle: 'Adjust frequency response curves and presets',
+        subtitle: 'EQ bands & presets',
         icon: <Sliders className="w-4 h-4 text-[#94A3B8]" />,
         onSelect: () => onOpenEqualizer(),
       },
@@ -163,7 +163,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'act-vis',
         category: 'Actions',
         title: 'Open Audio Visualizer',
-        subtitle: '60 FPS reactive particle orb & spectrum analyzer',
+        subtitle: 'Reactive audio visuals',
         icon: <Radio className="w-4 h-4 text-[#94A3B8]" />,
         onSelect: () => onNavigateView('visualizer'),
       },
@@ -171,7 +171,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'act-sleep-15',
         category: 'Actions',
         title: 'Set Sleep Timer: 15 Minutes',
-        subtitle: 'Gradual volume fade-out before pausing',
+        subtitle: 'Fade out and pause',
         icon: <Moon className="w-4 h-4 text-[#E5B869]" />,
         onSelect: () => setSleepTimer(15),
       },
@@ -179,7 +179,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'act-sleep-30',
         category: 'Actions',
         title: 'Set Sleep Timer: 30 Minutes',
-        subtitle: 'Gradual volume fade-out before pausing',
+        subtitle: 'Fade out and pause',
         icon: <Moon className="w-4 h-4 text-[#E5B869]" />,
         onSelect: () => setSleepTimer(30),
       },
@@ -187,7 +187,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'act-rescan',
         category: 'Actions',
         title: 'Rescan Music Library',
-        subtitle: 'Refresh metadata and scan configured folders',
+        subtitle: 'Scan music folders',
         icon: <RefreshCw className="w-4 h-4 text-[#94A3B8]" />,
         onSelect: () => refreshLibrary(),
       },
@@ -327,7 +327,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       onClick={() => setIsOpen(false)}
     >
       <div
-        className="w-full max-w-xl rounded-2xl bg-[#121218]/95 backdrop-blur-3xl border border-white/[0.1] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_64px_rgba(0,0,0,0.8)] overflow-hidden"
+        className="lg-modal w-full max-w-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Input */}
@@ -361,7 +361,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* Results */}
-        <div ref={listRef} className="max-h-[52vh] overflow-y-auto p-2 space-y-0.5">
+        <div ref={listRef} className="max-h-[52vh] overflow-y-auto p-3 space-y-0.5">
           {items.length === 0 ? (
             <div className="py-10 text-center text-xs text-[#64748B]">
               No matching tracks, albums, artists, or actions.
@@ -386,7 +386,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     onClick={() => executeItem(item)}
                     className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-left transition-colors duration-75 cursor-pointer ${
                       isActive
-                        ? 'bg-white/[0.08] text-[#F8FAFC] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                        ? 'lg-pill-active text-[#F8FAFC]'
                         : 'text-[#94A3B8] hover:bg-white/[0.04]'
                     }`}
                   >

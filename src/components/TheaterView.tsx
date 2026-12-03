@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Play,
-  Pause,
   Minimize2,
   Disc3,
   Mic2,
@@ -10,12 +9,13 @@ import {
   Heart,
   RotateCcw,
 } from 'lucide-react';
+import { LiquidGlassPlayButton } from './LiquidGlassPlayButton';
 import { usePlayer } from '../context/PlayerContext';
 import { usePlaybackProgress } from '../services/progressStore';
 import { audioEngine } from '../services/audioEngine';
 import { useBassLevel } from '../hooks/useBassLevel';
 import { useSyncedLyricsClock } from '../hooks/useSyncedLyricsClock';
-import { computeKaraokeWords, formatTime, getTrackColor } from '../utils/helpers';
+import { computeKaraokeWords, formatTime, getTrackColor, scrollElementToCenter } from '../utils/helpers';
 import { Track } from '../types';
 import {
   AnimatedHeart,
@@ -540,6 +540,7 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
     playQueueTrack,
     playTrack,
     coverMap,
+    liquidGlassSettings,
   } = usePlayer();
   const { currentTime, duration } = usePlaybackProgress();
 
@@ -548,6 +549,7 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
   const [autoScrollPaused, setAutoScrollPaused] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const lyricsScrollRef = useRef<HTMLDivElement | null>(null);
   const activeLineRef = useRef<HTMLDivElement | null>(null);
   const scrollResumeTimerRef = useRef<number | null>(null);
 
@@ -583,7 +585,7 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
 
   useEffect(() => {
     if (!isOpen || rightTab !== 'lyrics' || autoScrollPaused) return;
-    activeLineRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    scrollElementToCenter(lyricsScrollRef.current, activeLineRef.current, 'smooth');
   }, [activeLineIndex, isOpen, rightTab, autoScrollPaused]);
 
   useEffect(() => {
@@ -610,7 +612,7 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
       window.clearTimeout(scrollResumeTimerRef.current);
       scrollResumeTimerRef.current = null;
     }
-    activeLineRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    scrollElementToCenter(lyricsScrollRef.current, activeLineRef.current, 'smooth');
   }, []);
 
   const upcomingContext = useMemo(() => {
@@ -646,7 +648,7 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.985 }}
           transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-x-0 top-[36px] bottom-0 z-40 bg-[#07070A] flex flex-col select-none overflow-hidden"
+          className="fixed inset-x-0 top-[36px] bottom-0 z-40 bg-[#07070A] flex flex-col select-none overflow-clip"
         >
           {/* Full-bleed blurred album art backdrop */}
           {cover && (
@@ -669,13 +671,13 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
 
           {/* Minimal Floating Top Controls */}
           <div className="relative z-10 h-14 px-6 flex items-center justify-end gap-2 shrink-0">
-            <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.07]">
+            <div className="lg-segmented flex items-center gap-0.5 p-0.5">
               <button
                 type="button"
                 onClick={() => setRightTab('lyrics')}
                 className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   rightTab === 'lyrics'
-                    ? 'bg-white/[0.12] text-[#F8FAFC]'
+                    ? 'lg-pill-active text-[#F8FAFC]'
                     : 'text-[#94A3B8] hover:text-[#F8FAFC]'
                 }`}
               >
@@ -687,7 +689,7 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
                 onClick={() => setRightTab('queue')}
                 className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   rightTab === 'queue'
-                    ? 'bg-white/[0.12] text-[#F8FAFC]'
+                    ? 'lg-pill-active text-[#F8FAFC]'
                     : 'text-[#94A3B8] hover:text-[#F8FAFC]'
                 }`}
               >
@@ -699,7 +701,7 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
             <button
               type="button"
               onClick={onClose}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.07] text-xs font-medium text-[#CBD5E1] hover:text-white transition-colors cursor-pointer"
+              className="lg-pill flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#CBD5E1] hover:text-white cursor-pointer"
               title="Exit Theater (Esc)"
               aria-label="Close Theater Mode"
             >
@@ -708,15 +710,15 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
           </div>
 
           {/* Minimal Split Stage */}
-          <div className="relative z-10 flex-1 min-h-0 max-w-6xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 px-6 sm:px-10 pb-8 items-center">
+          <div className="relative z-10 flex-1 min-h-0 max-w-6xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 px-6 sm:px-10 pb-6 items-center">
             {/* Left: Cover Art / Spinning Disc Toggle + Essentials */}
-            <div className="lg:col-span-5 flex flex-col items-center justify-center gap-6">
+            <div className="lg:col-span-5 flex flex-col items-center justify-center gap-4 sm:gap-5">
               <button
                 type="button"
                 onClick={() => setIsDiscMode((prev) => !prev)}
                 aria-label={isDiscMode ? 'Switch to album cover' : 'Switch to vinyl disc'}
                 title={isDiscMode ? 'Click to show album cover' : 'Click to show spinning disc'}
-                className={`group relative w-60 h-60 sm:w-72 sm:h-72 md:w-80 md:h-80 shrink-0 flex items-center justify-center cursor-pointer focus:outline-none ${
+                className={`group relative w-52 h-52 sm:w-64 sm:h-64 lg:w-72 lg:h-72 xl:w-80 xl:h-80 shrink-0 flex items-center justify-center cursor-pointer focus:outline-none ${
                   isDiscMode ? 'rounded-full' : 'rounded-3xl'
                 }`}
               >
@@ -851,10 +853,10 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
                     <button
                       type="button"
                       onClick={() => toggleLike(currentTrack.id)}
-                      className={`p-2 rounded-full transition-colors cursor-pointer shrink-0 ${
+                      className={`lg-orb-subtle w-9 h-9 aspect-square flex items-center justify-center cursor-pointer shrink-0 ${
                         isLiked
-                          ? 'text-[#E5B869] bg-[#E5B869]/15'
-                          : 'text-[#64748B] hover:text-[#E5B869] hover:bg-white/[0.06]'
+                          ? 'lg-orb-active text-[#E5B869]'
+                          : 'text-[#94A3B8] hover:text-[#E5B869]'
                       }`}
                       aria-label="Toggle favorite"
                     >
@@ -881,8 +883,8 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
                     <button
                       type="button"
                       onClick={toggleShuffle}
-                      className={`p-2 rounded-full cursor-pointer transition-colors ${
-                        shuffle ? 'text-[var(--accent)]' : 'text-[#94A3B8] hover:text-white'
+                      className={`lg-orb-subtle w-9 h-9 aspect-square flex items-center justify-center cursor-pointer shrink-0 ${
+                        shuffle ? 'lg-orb-active text-[var(--accent)]' : 'text-[#94A3B8] hover:text-white'
                       }`}
                       aria-label="Shuffle"
                     >
@@ -892,30 +894,25 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
                     <button
                       type="button"
                       onClick={prevTrack}
-                      className="p-2 rounded-full text-[#CBD5E1] hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
+                      className="lg-orb-subtle w-9 h-9 aspect-square flex items-center justify-center text-[#CBD5E1] hover:text-white cursor-pointer shrink-0"
                       aria-label="Previous"
                     >
                       <AnimatedSkip direction="prev" className="w-5 h-5" />
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={togglePlay}
-                      className="w-12 h-12 rounded-full flex items-center justify-center text-black shadow-[0_8px_28px_rgba(0,0,0,0.45)] hover:scale-105 active:scale-95 transition-transform cursor-pointer"
-                      style={{ background: 'var(--accent-gradient, var(--accent))' }}
-                      aria-label={isPlaying ? 'Pause' : 'Play'}
-                    >
-                      {isPlaying ? (
-                        <Pause className="w-5 h-5 fill-current" />
-                      ) : (
-                        <Play className="w-5 h-5 fill-current ml-0.5" />
-                      )}
-                    </button>
+                    <LiquidGlassPlayButton
+                      size={48}
+                      isPlaying={isPlaying}
+                      coverUrl={currentTrack ? coverMap[currentTrack.id] || currentTrack.cover_art : null}
+                      trackKey={currentTrack?.id}
+                      settings={liquidGlassSettings}
+                      onTogglePlay={togglePlay}
+                    />
 
                     <button
                       type="button"
                       onClick={nextTrack}
-                      className="p-2 rounded-full text-[#CBD5E1] hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
+                      className="lg-orb-subtle w-9 h-9 aspect-square flex items-center justify-center text-[#CBD5E1] hover:text-white cursor-pointer shrink-0"
                       aria-label="Next"
                     >
                       <AnimatedSkip direction="next" className="w-5 h-5" />
@@ -924,9 +921,9 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
                     <button
                       type="button"
                       onClick={cycleRepeat}
-                      className={`p-2 rounded-full cursor-pointer transition-colors ${
+                      className={`lg-orb-subtle w-9 h-9 aspect-square flex items-center justify-center cursor-pointer shrink-0 ${
                         repeatMode !== 'off'
-                          ? 'text-[var(--accent)]'
+                          ? 'lg-orb-active text-[var(--accent)]'
                           : 'text-[#94A3B8] hover:text-white'
                       }`}
                       aria-label="Repeat"
@@ -940,19 +937,19 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-[#64748B]">Play a track to launch Theater Mode.</p>
+                <p className="text-xs text-[#64748B]">Play a track for Theater Mode</p>
               )}
             </div>
 
             {/* Right: Clean Floating Lyrics or Up Next */}
-            <div className="lg:col-span-7 relative h-full min-h-0 flex flex-col overflow-hidden">
+            <div className="lg:col-span-7 relative h-full min-h-0 flex flex-col overflow-clip">
               {rightTab === 'lyrics' ? (
                 <>
                   {autoScrollPaused && currentLyrics?.isSynced && (
                     <button
                       type="button"
                       onClick={resumeLyricsSync}
-                      className="absolute top-3 right-3 z-20 flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/[0.12] text-[11px] font-medium text-[#F8FAFC] hover:bg-black/80 transition-colors cursor-pointer"
+                      className="lg-pill lg-capsule absolute top-3 right-3 z-20 flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#F8FAFC] cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3 text-[var(--accent)]" />
                       <span>Resume sync</span>
@@ -960,9 +957,10 @@ export const TheaterView: React.FC<TheaterViewProps> = ({ isOpen, onClose }) => 
                   )}
 
                   <div
+                    ref={lyricsScrollRef}
                     onWheel={handleUserLyricsScroll}
                     onTouchMove={handleUserLyricsScroll}
-                    className="flex-1 overflow-y-auto px-4 sm:px-8 py-16 text-center space-y-5"
+                    className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-16 text-center space-y-5"
                     style={{
                       maskImage:
                         'linear-gradient(to bottom, transparent 0%, black 14%, black 86%, transparent 100%)',

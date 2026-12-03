@@ -11,8 +11,7 @@ interface EqualizerModalProps {
 }
 
 export const EqualizerModal: React.FC<EqualizerModalProps> = ({ isOpen, onClose }) => {
-  const { equalizerPreset, setPreset, customGains, setCustomGain, themeAppearance } = usePlayer();
-  const isGlass = themeAppearance === 'aura_glass';
+  const { equalizerPreset, setPreset, customGains, setCustomGain } = usePlayer();
   const draggingBandRef = useRef<number | null>(null);
   const [isResetting, setIsResetting] = useState(false);
 
@@ -120,11 +119,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ isOpen, onClose 
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 8 }}
             transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
-            className={`relative w-full max-w-2xl rounded-2xl ${
-              isGlass
-                ? 'bg-[#0B0A11]/80 backdrop-blur-3xl border border-white/[0.1] shadow-[0_25px_60px_rgba(0,0,0,0.85)]'
-                : 'bg-[#0E0D15]/95 backdrop-blur-xl border border-white/[0.08] shadow-[0_25px_60px_rgba(0,0,0,0.85)]'
-            } p-6 flex flex-col gap-5 text-[#F4F2F7] overflow-hidden`}
+            className="lg-modal relative w-full max-w-2xl p-6 flex flex-col gap-5 text-[#F4F2F7] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Ambient Radial Top Glow Matching App Identity */}
@@ -138,14 +133,13 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ isOpen, onClose 
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-[#F4F2F7] tracking-tight">Audio Equalizer</h2>
-                  <p className="text-[11px] text-[#9A96A5] mt-0.5">5-Band Studio Parametric Acoustic Response</p>
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
                 <button
                   onClick={handleReset}
-                  className="group px-3 py-1.5 rounded-xl text-xs font-medium text-[#9A96A5] hover:text-[var(--accent)] bg-white/[0.04] hover:bg-[var(--accent-muted)] border border-white/[0.06] hover:border-[var(--accent-border)] transition-all duration-200 active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                  className="lg-pill group px-3 py-1.5 text-xs font-medium text-[#CBD5E1] hover:text-[var(--accent)] flex items-center gap-1.5 cursor-pointer"
                   title="Reset all bands to 0 dB Flat"
                 >
                   <AnimatedRefresh isSpinning={isResetting} className="w-3.5 h-3.5" />
@@ -153,7 +147,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ isOpen, onClose 
                 </button>
                 <button
                   onClick={onClose}
-                  className="group/close p-1.5 rounded-xl text-[#9A96A5] hover:text-[#FF667A] hover:bg-[#FF667A]/10 border border-transparent hover:border-[#FF667A]/30 transition-all duration-200 active:scale-90 cursor-pointer"
+                  className="lg-orb-subtle group/close w-7 h-7 aspect-square flex items-center justify-center text-[#9A96A5] hover:text-[#FF667A] cursor-pointer shrink-0"
                   aria-label="Close Equalizer"
                 >
                   <AnimatedClose className="w-4 h-4" />
@@ -182,16 +176,16 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ isOpen, onClose 
                   <defs>
                     {/* Curve Glow Gradient */}
                     <linearGradient id="eqCurveGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-                      <stop offset="0%" stopColor="[var(--accent)]" />
-                      <stop offset="50%" stopColor="[var(--accent-hover)]" />
-                      <stop offset="100%" stopColor="[var(--accent)]" />
+                      <stop offset="0%" stopColor="var(--accent)" />
+                      <stop offset="50%" stopColor="var(--accent-hover)" />
+                      <stop offset="100%" stopColor="var(--accent)" />
                     </linearGradient>
 
                     {/* Shaded Area Fill */}
                     <linearGradient id="eqAreaGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <stop offset="0%" stopColor="rgba(25, 230, 160, 0.28)" />
-                      <stop offset="50%" stopColor="rgba(25, 230, 160, 0.08)" />
-                      <stop offset="100%" stopColor="rgba(25, 230, 160, 0)" />
+                      <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.28" />
+                      <stop offset="50%" stopColor="var(--accent)" stopOpacity="0.08" />
+                      <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
                     </linearGradient>
 
                     <filter id="eqGlow" x="-20%" y="-20%" width="140%" height="140%">
@@ -207,10 +201,10 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ isOpen, onClose 
                   <line x1="0" y1="38" x2="500" y2="38" stroke="#23212B" strokeDasharray="2 4" strokeWidth="1" />
                   <text x="6" y="36" fill="#65616F" fontSize="9" fontFamily="monospace">+6dB</text>
 
-                  {/* 0 dB Baseline (Neutral Reference) with subtle mint accent */}
+                  {/* 0 dB Baseline (Neutral Reference) with subtle accent tint */}
                   <line x1="0" y1="60" x2="500" y2="60" stroke="#3A3845" strokeWidth="1.5" />
-                  <line x1="0" y1="60" x2="500" y2="60" stroke="rgba(25, 230, 160, 0.2)" strokeWidth="1.5" />
-                  <text x="6" y="58" fill="[var(--accent)]" fontSize="9" fontFamily="monospace" fontWeight="bold">0dB</text>
+                  <line x1="0" y1="60" x2="500" y2="60" stroke="var(--accent)" strokeOpacity="0.22" strokeWidth="1.5" />
+                  <text x="6" y="58" fill="var(--accent)" fontSize="9" fontFamily="monospace" fontWeight="bold">0dB</text>
 
                   <line x1="0" y1="82" x2="500" y2="82" stroke="#23212B" strokeDasharray="2 4" strokeWidth="1" />
                   <text x="6" y="80" fill="#65616F" fontSize="9" fontFamily="monospace">-6dB</text>
@@ -291,7 +285,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ isOpen, onClose 
                   >
                     {/* Gain Readout Badge */}
                     <div
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold transition-all duration-150 ${
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums font-semibold transition-all duration-150 ${
                         isBoost
                           ? 'text-[var(--accent)] bg-[var(--accent-muted)] border border-[var(--accent-border)] shadow-[0_0_10px_var(--accent-glow)]'
                           : isZero
@@ -382,7 +376,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ isOpen, onClose 
                 <span className="text-[11px] font-semibold text-[#8E99A6] uppercase tracking-wider flex items-center gap-1.5">
                   Acoustic Presets
                 </span>
-                <span className="text-[11px] text-[#6C7989] font-mono">
+                <span className="text-[11px] text-[#6C7989] font-mono tabular-nums">
                   Double-click fader to reset 0 dB
                 </span>
               </div>
@@ -394,10 +388,10 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ isOpen, onClose 
                     <button
                       key={p.name}
                       onClick={() => setPreset(p.name)}
-                      className={`px-2.5 py-2 rounded-xl text-xs font-medium transition-all duration-200 cursor-pointer text-center truncate active:scale-95 ${
+                      className={`px-2.5 py-2 text-xs font-medium cursor-pointer text-center truncate ${
                         isActive
-                          ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-semibold shadow-[0_0_14px_var(--accent-glow)] border border-[var(--accent)] scale-[1.02]'
-                          : 'bg-white/[0.04] text-[#9A96A5] hover:text-[#F4F2F7] hover:bg-white/[0.08] border border-white/[0.06]'
+                          ? 'lg-pill-accent text-[var(--accent-contrast,#000000)] font-semibold scale-[1.02]'
+                          : 'lg-pill text-[#9A96A5] hover:text-[#F4F2F7]'
                       }`}
                       title={p.name}
                     >

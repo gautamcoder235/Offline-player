@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { AnimatedSearch, AnimatedRefresh, AnimatedClose } from './icons';
+import { AnimatedSearch, AnimatedRefresh, AnimatedClose, AnimatedDices } from './icons';
 import { usePlayer } from '../context/PlayerContext';
 import { Globe } from 'lucide-react';
 import { ViewMode } from '../types';
@@ -10,6 +10,9 @@ interface HeaderProps {
   onFilterChange: (type: 'all' | 'artists' | 'albums' | 'top' | 'online') => void;
   currentView?: ViewMode;
   onViewChange?: (view: ViewMode) => void;
+  onPlayRandom?: () => void;
+  randomScopeLabel?: string;
+  canPlayRandom?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -17,10 +20,29 @@ export const Header: React.FC<HeaderProps> = ({
   onFilterChange,
   currentView,
   onViewChange,
+  onPlayRandom,
+  randomScopeLabel = 'library',
+  canPlayRandom = false,
 }) => {
   const { searchQuery, setSearchQuery, refreshLibrary, themeAppearance } = usePlayer();
   const isGlass = themeAppearance === 'aura_glass';
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isRolling, setIsRolling] = useState(false);
+  const rollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
+    };
+  }, []);
+
+  const handleRandomClick = () => {
+    if (!onPlayRandom || !canPlayRandom) return;
+    setIsRolling(true);
+    if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
+    rollTimerRef.current = window.setTimeout(() => setIsRolling(false), 550);
+    onPlayRandom();
+  };
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -37,16 +59,16 @@ export const Header: React.FC<HeaderProps> = ({
   ] as const;
 
   return (
-    <header className={`h-[52px] px-4 sm:px-6 flex items-center justify-between gap-3 sm:gap-4 transition-colors duration-200 ${
+    <header className={`h-[52px] px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-3 transition-colors duration-200 ${
       isGlass
         ? 'bg-transparent border-b border-white/[0.06]'
-        : 'bg-[#0C0C10]/60 backdrop-blur-xl border-b border-white/[0.05]'
-    } select-none shrink-0 min-w-0 overflow-hidden`}>
+        : 'bg-[#0F0F14] border-b border-white/[0.06]'
+    } select-none shrink-0 min-w-0`}>
       {/* Left: Search Bar & Filter Category Tabs */}
-      <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0 max-w-2xl">
+      <div className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0">
         {/* Search bar with standardized 34px height */}
-        <div className="group/search relative flex-1 min-w-[120px] sm:min-w-[160px] max-w-xs sm:max-w-sm focus-within:max-w-md transition-[max-width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]">
-          <div className="relative h-[34px] flex items-center bg-[#141419]/85 hover:bg-[#191920] focus-within:bg-[#191920] border border-white/[0.07] hover:border-white/[0.12] focus-within:border-[var(--accent)]/50 rounded-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_2px_10px_rgba(0,0,0,0.25)] focus-within:ring-2 focus-within:ring-[var(--accent)]/15 transition-[background-color,border-color,box-shadow] duration-150">
+        <div className="group/search relative flex-1 min-w-[90px] max-w-xs sm:max-w-sm focus-within:max-w-md transition-[max-width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]">
+          <div className="lg-input relative h-[34px] flex items-center hover:border-white/[0.18] focus-within:border-[var(--accent)]/50 focus-within:ring-2 focus-within:ring-[var(--accent)]/15 transition-[background-color,border-color,box-shadow] duration-150">
             <AnimatedSearch className="absolute left-3 w-4 h-4 text-[#94A3B8] pointer-events-none group-hover/search:text-[var(--accent)] group-focus-within/search:text-[var(--accent)] transition-colors duration-150 shrink-0" />
             <input
               id="global-search-input"
@@ -74,7 +96,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }
               }}
               placeholder="Filter tracks, artists, albums, or lyrics..."
-              className="w-full h-full pl-9 pr-14 sm:pr-16 text-xs font-medium text-[#F8FAFC] placeholder-[#64748B] bg-transparent outline-none truncate"
+              className="w-full h-full pl-9 pr-8 md:pr-14 text-xs font-medium text-[#F8FAFC] placeholder-[#64748B] bg-transparent outline-none truncate"
             />
             <AnimatePresence>
               {searchQuery ? (
@@ -96,7 +118,7 @@ export const Header: React.FC<HeaderProps> = ({
                   key="kbd-shortcut"
                   type="button"
                   onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
-                  className="hidden sm:inline-flex items-center absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono font-medium text-[#94A3B8] hover:text-[#F8FAFC] bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] px-1.5 py-0.5 rounded-md shadow-sm cursor-pointer transition-colors duration-150 select-none"
+                  className="lg-pill hidden md:inline-flex items-center absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono font-medium text-[#94A3B8] hover:text-[#F8FAFC] px-1.5 py-0.5 cursor-pointer select-none"
                   title="Open Quick Command Palette (Ctrl+K)"
                 >
                   Ctrl+K
@@ -107,7 +129,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Category Filter Tabs with standardized 34px container */}
-        <div className="h-[34px] flex items-center gap-0.5 bg-[#141419]/85 border border-white/[0.07] backdrop-blur-xl p-0.5 rounded-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_2px_10px_rgba(0,0,0,0.25)] shrink-0 relative">
+        <div className="lg-segmented h-[34px] flex items-center gap-0.5 p-0.5 shrink-0 max-w-full overflow-visible relative">
           {filterOptions.map((opt) => {
             const isActive = filterType === opt.id;
             const isOnline = opt.id === 'online';
@@ -116,14 +138,14 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 key={opt.id}
                 onClick={() => onFilterChange(opt.id)}
-                className={`relative h-[28px] px-2.5 sm:px-3 rounded-lg text-[11px] font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap active:scale-[0.96] flex items-center gap-1.5 ${
+                className={`relative h-[28px] px-2 sm:px-2.5 rounded-lg text-[11px] font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap active:scale-[0.96] flex items-center gap-1.5 ${
                   isActive ? 'text-[#F4F2F7]' : 'text-[#8E8A98] hover:text-[#F4F2F7]'
                 }`}
               >
                 {isActive && (
                   <motion.div
                     layoutId="header-filter-pill"
-                    className="absolute inset-0 bg-white/[0.08] rounded-lg border border-white/[0.08] shadow-[0_2px_8px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.08)] pointer-events-none"
+                    className="lg-pill-active absolute inset-0 pointer-events-none"
                     transition={{ type: 'spring', stiffness: 450, damping: 35 }}
                   />
                 )}
@@ -141,12 +163,29 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Right: Rescan Action */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* Right: Random Pick & Rescan Actions */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative z-10">
+        {onPlayRandom && (
+          <button
+            type="button"
+            onClick={handleRandomClick}
+            disabled={!canPlayRandom}
+            className="lg-pill group flex items-center gap-1.5 h-[32px] px-2.5 lg:px-3 text-xs font-medium text-[#CBD5E1] hover:text-[#F8FAFC] hover:border-[var(--accent-border)] disabled:opacity-40 cursor-pointer shrink-0"
+            title={`Pick & play random song from ${randomScopeLabel}`}
+            aria-label={`Play random song from ${randomScopeLabel}`}
+          >
+            <AnimatedDices
+              isRolling={isRolling}
+              className="w-3.5 h-3.5 text-[var(--accent)]"
+            />
+            <span className="hidden lg:inline">Random</span>
+          </button>
+        )}
+
         <button
           onClick={handleRefresh}
           disabled={isRefreshing}
-          className="group flex items-center gap-1.5 h-[32px] px-3 rounded-lg text-xs font-medium text-[#8E8A98] hover:text-[#F4F2F7] hover:bg-white/[0.05] border border-white/[0.05] hover:border-white/[0.1] transition-all duration-150 disabled:opacity-50 cursor-pointer shrink-0 active:scale-95"
+          className="lg-pill group flex items-center gap-1.5 h-[32px] px-2.5 sm:px-3 text-xs font-medium text-[#94A3B8] hover:text-[#F4F2F7] disabled:opacity-50 cursor-pointer shrink-0"
           title="Rescan audio library"
         >
           <AnimatedRefresh

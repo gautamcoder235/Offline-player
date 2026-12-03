@@ -67,7 +67,7 @@ export const DeletePlaylistModal: React.FC<DeletePlaylistModalProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 8 }}
             transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
-            className="w-full max-w-md rounded-2xl bg-[#0D0B13]/95 backdrop-blur-2xl border border-white/[0.08] shadow-[0_24px_64px_rgba(0,0,0,0.85)] p-6 space-y-5 text-left"
+            className="lg-modal w-full max-w-md p-6 space-y-5 text-left"
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             role="dialog"
@@ -84,7 +84,7 @@ export const DeletePlaylistModal: React.FC<DeletePlaylistModalProps> = ({
               <h3 id="delete-playlist-title" className="text-base font-bold text-[#F4F2F7]">
                 Delete Playlist?
               </h3>
-              <p className="text-xs text-[#AAA6B2] mt-0.5">This action cannot be undone.</p>
+              <p className="text-xs text-[#AAA6B2] mt-0.5">Cannot be undone.</p>
             </div>
           </div>
           <button
@@ -140,7 +140,7 @@ export const DeletePlaylistModal: React.FC<DeletePlaylistModalProps> = ({
             type="button"
             onClick={onClose}
             autoFocus
-            className="h-9 px-4 rounded-xl text-xs font-semibold text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-white/[0.06] border border-white/[0.08] transition-colors cursor-pointer"
+            className="lg-pill h-9 px-4 text-xs font-semibold text-[#CBD5E1] hover:text-[#F4F2F7] cursor-pointer"
           >
             Cancel
           </button>

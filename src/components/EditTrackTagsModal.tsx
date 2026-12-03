@@ -144,7 +144,7 @@ export const EditTrackTagsModal: React.FC<EditTrackTagsModalProps> = ({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 10 }}
         transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
-        className="w-full max-w-lg bg-[#0D0B13]/95 backdrop-blur-2xl border border-white/[0.08] rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col"
+        className="w-full max-w-lg lg-modal overflow-hidden flex flex-col"
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >

@@ -127,10 +127,8 @@ const QuickSongRow = React.memo<QuickSongRowProps>(({
       id={`online-quick-row-${index}`}
       onClick={() => onPlay(track, index)}
       onMouseEnter={() => onPrefetch?.(track)}
-      className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl transition-all duration-150 group cursor-pointer ${
-        isPlayingThis
-          ? 'bg-[var(--accent-muted)] border border-[var(--accent-border)]'
-          : 'hover:bg-white/[0.04] border border-transparent'
+      className={`flex items-center justify-between px-2.5 py-1.5 group cursor-pointer ${
+        isPlayingThis ? 'lg-row-active text-[#F4F2F7]' : 'lg-row text-[#9A96A5]'
       }`}
     >
       <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -159,10 +157,10 @@ const QuickSongRow = React.memo<QuickSongRowProps>(({
           </button>
         </div>
         <div className="flex flex-col min-w-0 truncate">
-          <span className={`text-xs font-semibold truncate ${isPlayingThis ? 'text-[var(--accent)]' : 'text-[#F4F2F7]'}`}>
+          <span className={`text-[13.5px] font-semibold truncate ${isPlayingThis ? 'text-[var(--accent)]' : 'text-[#F4F2F7]'}`}>
             {track.track_name}
           </span>
-          <span className="text-[11px] text-[#777381] truncate">
+          <span className="text-[12px] text-[#94A3B8] truncate">
             {track.artist_name}
           </span>
         </div>
@@ -177,7 +175,7 @@ const QuickSongRow = React.memo<QuickSongRowProps>(({
             <span className="w-[2.5px] bg-[var(--accent)] rounded-full anim-bar-3" />
           </div>
         ) : (
-          <span className="text-[11px] font-mono tabular-nums text-[#65616F]">
+          <span className="text-[12px] font-mono tabular-nums text-[#94A3B8]/80">
             {formatDuration(track.duration_ms)}
           </span>
         )}
@@ -257,14 +255,10 @@ const SearchResultRow = React.memo<SearchResultRowProps>(({
       id={`online-track-row-${idx}`}
       onClick={(e) => onRowClick(idx, e)}
       onMouseEnter={() => onPrefetch?.(track)}
-      className={`grid grid-cols-[40px_minmax(0,1fr)_60px_68px] md:grid-cols-[40px_minmax(0,2.5fr)_minmax(0,1.5fr)_60px_68px] gap-2 items-center px-3 h-[46px] rounded-xl transition-all duration-150 group cursor-pointer ${
-        isSelected
-          ? isPlayingThis
-            ? 'bg-[var(--accent-muted)] border border-[var(--accent)] shadow-[0_0_14px_var(--accent-glow)] text-[#F4F2F7]'
-            : 'bg-[var(--accent-muted)] border border-[var(--accent-border)] shadow-[0_0_10px_var(--accent-glow)] text-[#F4F2F7]'
-          : isPlayingThis
-          ? 'bg-[#19181F] border border-[var(--accent)]/50 shadow-[0_0_14px_var(--accent-glow)] text-[#F4F2F7]'
-          : 'border border-transparent hover:bg-[#1D1C23] hover:border-[#292731]/50 text-[#9A96A5]'
+      className={`grid grid-cols-[40px_minmax(0,1fr)_60px_68px] md:grid-cols-[40px_minmax(0,2.5fr)_minmax(0,1.5fr)_60px_68px] gap-2 items-center px-3 h-[54px] group cursor-pointer ${
+        isSelected || isPlayingThis
+          ? 'lg-row-active text-[#F4F2F7]'
+          : 'lg-row text-[#9A96A5]'
       }`}
     >
       {/* Col 1: Index Number / Checkbox / Play button / Dancing Equalizer */}
@@ -322,7 +316,7 @@ const SearchResultRow = React.memo<SearchResultRowProps>(({
           </>
         ) : (
           <>
-            <span className="inline-block font-mono text-[11px] tabular-nums group-hover:hidden text-[#65616F]">
+            <span className="inline-block font-mono text-[12px] tabular-nums group-hover:hidden text-[#94A3B8]/80">
               {String(idx + 1).padStart(2, '0')}
             </span>
             <button
@@ -343,7 +337,7 @@ const SearchResultRow = React.memo<SearchResultRowProps>(({
 
       {/* Col 2: Cover Art + Title & Artist */}
       <div className="flex items-center gap-3 min-w-0 pr-2 pl-1">
-        <div className="w-8 h-8 rounded-lg overflow-hidden shrink-0 border border-white/[0.06] bg-[#0C0B12] relative group/rowart">
+        <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-white/[0.06] bg-[#0C0B12] relative group/rowart">
           {track.artwork_url ? (
             <img src={track.artwork_url} alt="" className="w-full h-full object-cover" />
           ) : (
@@ -372,13 +366,13 @@ const SearchResultRow = React.memo<SearchResultRowProps>(({
         </div>
         <div className="flex flex-col min-w-0">
           <span
-            className={`text-xs font-semibold truncate ${
-              isPlayingThis ? 'text-[var(--accent)]' : 'text-[#F4F2F7]'
+            className={`text-[13.5px] leading-[1.3] font-semibold tracking-[-0.01em] truncate transition-colors ${
+              isPlayingThis ? 'text-[var(--accent)]' : 'text-[#F4F2F7] group-hover:text-[var(--accent)]'
             }`}
           >
             {track.track_name}
           </span>
-          <span className="text-[11px] text-[#777381] truncate">
+          <span className="text-[12px] leading-[1.3] font-normal text-[#94A3B8] group-hover:text-[#CBD5E1] truncate transition-colors">
             {track.artist_name}
           </span>
         </div>
@@ -386,14 +380,14 @@ const SearchResultRow = React.memo<SearchResultRowProps>(({
 
       {/* Col 3: Album */}
       <div className="hidden md:block truncate pr-2">
-        <span className="text-[11px] text-[#65616F] truncate block">
+        <span className="text-[12px] font-normal text-[#94A3B8]/80 group-hover:text-[#CBD5E1] truncate block transition-colors">
           {track.album_name}
         </span>
       </div>
 
       {/* Col 4: Duration */}
       <div className="text-right pr-2 shrink-0 whitespace-nowrap">
-        <span className="text-[11px] font-mono tabular-nums text-[#65616F]">
+        <span className="text-[12px] font-mono tabular-nums text-[#94A3B8]/85 group-hover:text-[#F4F2F7] transition-colors">
           {formatDuration(track.duration_ms)}
         </span>
       </div>
@@ -1430,7 +1424,7 @@ export const OnlineSearchView: React.FC<OnlineSearchViewProps> = ({
 
       {/* Search Input & Quick Discovery Chips */}
       <div className="px-6 pt-5 pb-3 flex flex-col gap-3 shrink-0">
-        <div className="relative flex items-center bg-[#121118]/80 backdrop-blur-xl rounded-xl border border-white/[0.08] focus-within:border-[var(--accent)]/50 focus-within:ring-2 focus-within:ring-[var(--accent)]/15 transition-all h-[44px] shadow-[0_4px_24px_rgba(0,0,0,0.35)]">
+        <div className="lg-input relative flex items-center focus-within:border-[var(--accent)]/50 focus-within:ring-2 focus-within:ring-[var(--accent)]/15 transition-all h-[44px]">
           <Search className="w-4 h-4 ml-3.5 text-[#65616F] shrink-0" />
           <input
             ref={inputRef}
@@ -1483,7 +1477,7 @@ export const OnlineSearchView: React.FC<OnlineSearchViewProps> = ({
         </div>
 
         {/* Quick Discovery Tags (Chips) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5 pb-0.5 text-xs">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-2 -my-1.5 px-2 -mx-2 text-xs">
           {QUICK_SEARCH_CHIPS.map((chip, idx) => {
             const isChipActive = query.trim()
               ? query.toLowerCase() === chip.query.toLowerCase()
@@ -1494,10 +1488,10 @@ export const OnlineSearchView: React.FC<OnlineSearchViewProps> = ({
                 key={idx}
                 type="button"
                 onClick={() => handleChipClick(chip.query, chip.label)}
-                className={`px-3 py-1 rounded-xl text-[11px] font-medium transition-all duration-150 active:scale-95 cursor-pointer shrink-0 border ${
+                className={`px-3 py-1 text-[11px] font-medium cursor-pointer shrink-0 ${
                   isChipActive
-                    ? 'bg-[var(--accent-muted)] text-[var(--accent)] border-[var(--accent-border)] shadow-sm'
-                    : 'bg-white/[0.03] hover:bg-white/[0.07] text-[#AAA6B2] hover:text-[#F4F2F7] border-white/[0.06]'
+                    ? 'lg-pill-active text-[var(--accent)]'
+                    : 'lg-pill text-[#AAA6B2] hover:text-[#F4F2F7]'
                 }`}
               >
                 {chip.label}
@@ -1508,7 +1502,7 @@ export const OnlineSearchView: React.FC<OnlineSearchViewProps> = ({
       </div>
 
       {/* Main Results / Idle View */}
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col">
         {/* ── Idle State ──── */}
         {searchState === 'idle' && (
           <div className="h-full flex flex-col items-center justify-center text-center p-8 select-none">
@@ -1571,12 +1565,12 @@ export const OnlineSearchView: React.FC<OnlineSearchViewProps> = ({
             </div>
 
             {/* Skeleton Table Rows */}
-            <div className="flex flex-col gap-1.5 mt-4">
+            <div className="flex flex-col gap-2 mt-4">
               <div className="w-20 h-3 bg-white/[0.04] rounded mb-1" />
               {[1, 2, 3, 4, 5, 6].map((i) => (
                 <div
                   key={i}
-                  className="grid grid-cols-[40px_minmax(0,1fr)_60px_68px] md:grid-cols-[40px_minmax(0,2.5fr)_minmax(0,1.5fr)_60px_68px] gap-2 items-center px-3 h-[46px] rounded-xl bg-white/[0.02]"
+                  className="grid grid-cols-[40px_minmax(0,1fr)_60px_68px] md:grid-cols-[40px_minmax(0,2.5fr)_minmax(0,1.5fr)_60px_68px] gap-2 items-center px-3 h-[54px] rounded-xl bg-white/[0.02]"
                 >
                   <div className="w-3.5 h-3.5 bg-white/[0.04] rounded mx-auto" />
                   <div className="flex items-center gap-3 pr-2 pl-1">
@@ -1632,7 +1626,7 @@ export const OnlineSearchView: React.FC<OnlineSearchViewProps> = ({
 
         {/* ── Results State ──── */}
         {searchState === 'results' && results.length > 0 && (
-          <div className="flex-1 min-h-0 overflow-y-auto px-6 md:px-8 pb-32">
+          <div className="flex-1 min-h-0 overflow-y-auto px-6 md:px-8 pt-2 pb-32">
             {/* Spotify Signature: Top Result & Quick Songs Row */}
             {topResult && (
               <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-4 mb-6 pt-2">
@@ -1641,7 +1635,7 @@ export const OnlineSearchView: React.FC<OnlineSearchViewProps> = ({
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-[#65616F]">
                     Top Result
                   </span>
-                  <div className="p-5 rounded-2xl bg-[#121118]/70 hover:bg-[#161520]/80 backdrop-blur-xl border border-white/[0.06] hover:border-white/[0.12] transition-all duration-200 group relative flex flex-col justify-between shadow-[0_4px_24px_rgba(0,0,0,0.35)] min-h-[220px]">
+                  <div className="lg-card p-5 hover:border-white/[0.14] transition-all duration-200 group relative flex flex-col justify-between min-h-[220px]">
                     <div className="flex items-start gap-4">
                       {/* Cover Art */}
                       <div className="w-24 h-24 rounded-xl overflow-hidden shrink-0 bg-[#0C0B12] border border-white/[0.08] shadow-lg relative group/topart">
@@ -1702,7 +1696,7 @@ export const OnlineSearchView: React.FC<OnlineSearchViewProps> = ({
                         <button
                           type="button"
                           onClick={() => playOnlineTrack(topResult, 0)}
-                          className="w-10 h-10 rounded-full bg-[var(--accent)] hover:opacity-95 text-[var(--accent-contrast,#000000)] shadow-[0_4px_16px_var(--accent-glow)] hover:scale-105 active:scale-95 transition-all flex items-center justify-center shrink-0 cursor-pointer"
+                          className="lg-orb-accent w-10 h-10 text-[var(--accent-contrast,#000000)] hover:scale-105 flex items-center justify-center shrink-0 cursor-pointer"
                           title={isThisTrackPlaying(topResult) && isPlaying ? 'Pause' : 'Play now'}
                           aria-label={isThisTrackPlaying(topResult) && isPlaying ? 'Pause song' : 'Play song'}
                         >
@@ -1772,7 +1766,7 @@ export const OnlineSearchView: React.FC<OnlineSearchViewProps> = ({
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-[#65616F]">
                     Songs
                   </span>
-                  <div className="flex flex-col gap-0.5 rounded-2xl bg-[#121118]/70 backdrop-blur-xl border border-white/[0.06] p-2 shadow-[0_4px_24px_rgba(0,0,0,0.35)]">
+                  <div className="flex flex-col gap-0.5 rounded-2xl bg-[#121118]/82 border border-white/[0.06] p-2 shadow-[0_4px_20px_rgba(0,0,0,0.32)]">
                     {results.slice(0, 4).map((track, i) => {
                       const isPlayingThis = isThisTrackPlaying(track) && isPlaying;
                       const isResolving = resolvingTrackKey === `${track.artist_name} - ${track.track_name}`;
@@ -1852,7 +1846,7 @@ export const OnlineSearchView: React.FC<OnlineSearchViewProps> = ({
                 </div>
 
                 {/* Rows matching TrackList.tsx */}
-                <div className="flex flex-col gap-1 pt-1.5">
+                <div className="flex flex-col gap-2 pt-2">
                   {results.map((track, idx) => {
                     const isSelected = selectedIndices.has(idx);
                     const isPlayingThis = isThisTrackPlaying(track) && isPlaying;

@@ -1,8 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Play,
-  Pause,
   ListOrdered,
   Mic2,
   Disc3,
@@ -10,6 +8,7 @@ import {
   Moon,
   Maximize2,
 } from 'lucide-react';
+import { LiquidGlassPlayButton } from './LiquidGlassPlayButton';
 import { usePlayer } from '../context/PlayerContext';
 import { usePlaybackProgress } from '../services/progressStore';
 import { audioEngine } from '../services/audioEngine';
@@ -63,6 +62,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     setSleepTimer,
     coverMap,
     themeAppearance,
+    liquidGlassSettings,
     isPausedBySmartPlayback,
     smartPlaybackInterruptingApp,
     smartPlaybackStatus,
@@ -378,15 +378,15 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     : { bg: '#0D0B13', text: '#7E7A8A', glow: 'transparent' };
 
   return (
-    <footer className={`h-[76px] shrink-0 px-4 md:px-6 flex items-center justify-between transition-colors duration-200 ${
+    <footer className={`h-[76px] shrink-0 px-3 sm:px-4 lg:px-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3 lg:gap-4 transition-colors duration-200 ${
       isGlass
-        ? 'bg-[#09090C]/60 backdrop-blur-2xl border-t border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_-8px_32px_rgba(0,0,0,0.5)]'
-        : 'bg-[#0C0C10]/98 backdrop-blur-3xl border-t border-white/[0.07] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_-8px_32px_rgba(0,0,0,0.7)]'
+        ? 'lg-bar-surface border-t border-white/[0.09] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_-8px_32px_rgba(0,0,0,0.5)]'
+        : 'bg-[#0C0C10] border-t border-white/[0.07] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_-8px_28px_rgba(0,0,0,0.68)]'
     } z-20 select-none overflow-visible relative`}>
       {/* =========================================================================
           LEFT COLUMN: Now-Playing Track Info & High-Res Artwork
           ========================================================================= */}
-      <div className="flex-1 min-w-0 max-w-[360px] flex items-center gap-3">
+      <div className="min-w-0 w-full max-w-[280px] lg:max-w-[340px] justify-self-start flex items-center gap-2.5 sm:gap-3">
         {currentTrack ? (
           <>
             {/* High-res Album Art (52x52px) with subtle song-accent halo & Theater Mode expand */}
@@ -441,14 +441,14 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               >
                 <span
                   onClick={handleLocateCurrentTrack}
-                  className="text-[13px] font-bold text-[#FFFFFF] truncate leading-tight hover:text-[var(--accent)] hover:underline active:opacity-80 transition-all cursor-pointer"
+                  className="text-[13.5px] font-semibold text-[#FFFFFF] truncate leading-tight hover:text-[var(--accent)] hover:underline active:opacity-80 transition-all cursor-pointer"
                   title={`Jump to "${currentTrack.title}" in library`}
                 >
                   {currentTrack.title}
                 </span>
                 <span
                   onClick={handleLocateCurrentTrack}
-                  className="text-[11px] font-medium text-[#9C98A6] truncate leading-tight hover:text-white hover:underline active:opacity-80 transition-all cursor-pointer mt-0.5"
+                  className="text-[12px] font-normal text-[#94A3B8] truncate leading-tight hover:text-white hover:underline active:opacity-80 transition-all cursor-pointer mt-0.5"
                   title={`Jump to "${currentTrack.artist}" in library`}
                 >
                   {currentTrack.artist}
@@ -459,10 +459,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             {/* Animated Heart Button with pop micro-interaction */}
             <button
               onClick={() => toggleLike(currentTrack.id)}
-              className={`group/heart relative w-8 h-8 aspect-square rounded-full flex items-center justify-center transition-all duration-200 active:scale-75 hover:scale-110 cursor-pointer shrink-0 ${
+              className={`lg-orb-subtle group/heart relative w-8 h-8 aspect-square flex items-center justify-center active:scale-90 hover:scale-108 cursor-pointer shrink-0 ${
                 isLiked
-                  ? 'text-[#E8C77A] hover:bg-[#E8C77A]/15 shadow-[0_0_12px_rgba(232,199,122,0.25)]'
-                  : 'text-[#65616F] hover:text-[#E8C77A] hover:bg-white/[0.08]'
+                  ? 'lg-orb-active text-[#E8C77A]'
+                  : 'text-[#94A3B8] hover:text-[#E8C77A]'
               }`}
               title={isLiked ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
               aria-label={isLiked ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
@@ -489,7 +489,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       {/* =========================================================================
           CENTER COLUMN: Main Playback Controls & High-Precision Scrubber (~540px)
           ========================================================================= */}
-      <div className="flex-1 max-w-[540px] px-2 sm:px-4 min-w-0 flex flex-col items-center justify-center gap-1.5 relative">
+      <div className="w-[clamp(214px,34vw,520px)] justify-self-center px-0.5 sm:px-2 flex flex-col items-center justify-center gap-1.5 relative">
         <AnimatePresence>
           {isPausedBySmartPlayback && (
             <motion.div
@@ -516,13 +516,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           )}
         </AnimatePresence>
         {/* Controls Row */}
-        <div className="flex items-center gap-2.5 sm:gap-3.5 md:gap-4">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-4">
           {/* Shuffle with active neon dot */}
           <button
             type="button"
             onClick={toggleShuffle}
-            className={`group/shuffle relative w-8 h-8 aspect-square rounded-full flex items-center justify-center transition-all duration-200 hover:scale-108 active:scale-95 cursor-pointer shrink-0 ${
-              shuffle ? 'text-[var(--accent)]' : 'text-[#94A3B8] hover:text-[var(--accent)] hover:bg-white/[0.08]'
+            className={`lg-orb-subtle group/shuffle relative w-8 h-8 aspect-square flex items-center justify-center hover:scale-108 active:scale-95 cursor-pointer shrink-0 ${
+              shuffle ? 'lg-orb-active text-[var(--accent)]' : 'text-[#94A3B8] hover:text-[var(--accent)]'
             }`}
             title={shuffle ? 'Shuffle enabled' : 'Shuffle disabled'}
             aria-label="Shuffle"
@@ -537,38 +537,27 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <button
             type="button"
             onClick={prevTrack}
-            className="group/prev relative w-8 h-8 aspect-square rounded-full flex items-center justify-center text-[#94A3B8] hover:text-[var(--accent)] hover:bg-white/[0.08] active:bg-white/[0.14] transition-all duration-200 hover:scale-108 active:scale-92 cursor-pointer shrink-0 shadow-none hover:shadow-[0_0_10px_rgba(255,255,255,0.05)]"
+            className="lg-orb-subtle group/prev relative z-10 w-8 h-8 aspect-square flex items-center justify-center text-[#CBD5E1] hover:text-[var(--accent)] hover:scale-108 active:scale-92 cursor-pointer shrink-0"
             title="Previous (Ctrl+Left)"
             aria-label="Previous Track"
           >
             <AnimatedSkip direction="prev" className="w-4 h-4 discord-icon discord-icon-prev" />
           </button>
 
-          {/* Play/Pause Button: 38x38px with signature dynamic accent gradient & drop shadow */}
-          <button
-            type="button"
-            onClick={togglePlay}
-            style={{
-              background: 'var(--accent-gradient, linear-gradient(135deg, #1DB954, #19E6A0))',
-              color: 'var(--accent-contrast, #000000)',
-              boxShadow: '0 2px 14px var(--accent-glow, rgba(25,230,160,0.38))',
-            }}
-            className="w-[38px] h-[38px] aspect-square rounded-full flex items-center justify-center transition-all duration-200 hover:scale-108 active:scale-95 cursor-pointer shrink-0"
-            title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-            aria-label={isPlaying ? 'Pause' : 'Play'}
-          >
-            {isPlaying ? (
-              <Pause className="w-4 h-4 fill-current currentColor discord-icon discord-icon-pop animate-in zoom-in duration-150" />
-            ) : (
-              <Play className="w-4 h-4 fill-current currentColor ml-0.5 discord-icon discord-icon-pop animate-in zoom-in duration-150" />
-            )}
-          </button>
+          {/* Play/Pause Button: WebGL SDF Liquid Glass Optical Prototype */}
+          <LiquidGlassPlayButton
+            isPlaying={isPlaying}
+            coverUrl={currentTrack ? coverMap[currentTrack.id] || currentTrack.cover_art : null}
+            trackKey={currentTrack?.id}
+            settings={liquidGlassSettings}
+            onTogglePlay={togglePlay}
+          />
 
           {/* Next Track with perfect circular geometry & centered icon */}
           <button
             type="button"
             onClick={nextTrack}
-            className="group/next relative w-8 h-8 aspect-square rounded-full flex items-center justify-center text-[#94A3B8] hover:text-[var(--accent)] hover:bg-white/[0.08] active:bg-white/[0.14] transition-all duration-200 hover:scale-108 active:scale-92 cursor-pointer shrink-0 shadow-none hover:shadow-[0_0_10px_rgba(255,255,255,0.05)]"
+            className="lg-orb-subtle group/next relative z-10 w-8 h-8 aspect-square flex items-center justify-center text-[#CBD5E1] hover:text-[var(--accent)] hover:scale-108 active:scale-92 cursor-pointer shrink-0"
             title="Next (Ctrl+Right)"
             aria-label="Next Track"
           >
@@ -579,8 +568,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <button
             type="button"
             onClick={cycleRepeat}
-            className={`group/repeat relative w-8 h-8 aspect-square rounded-full flex items-center justify-center transition-all duration-200 hover:scale-108 active:scale-95 cursor-pointer shrink-0 ${
-              repeatMode !== 'off' ? 'text-[var(--accent)]' : 'text-[#94A3B8] hover:text-[var(--accent)] hover:bg-white/[0.08]'
+            className={`lg-orb-subtle group/repeat relative w-8 h-8 aspect-square flex items-center justify-center hover:scale-108 active:scale-95 cursor-pointer shrink-0 ${
+              repeatMode !== 'off' ? 'lg-orb-active text-[var(--accent)]' : 'text-[#94A3B8] hover:text-[var(--accent)]'
             }`}
             title={`Repeat: ${repeatMode}`}
             aria-label={`Repeat: ${repeatMode}`}
@@ -594,7 +583,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[var(--accent)] shadow-[0_0_6px_var(--accent)] animate-in fade-in zoom-in duration-200" />
             )}
             {repeatMode === 'one' && (
-              <span className="absolute -top-0.5 right-0.5 text-[8px] font-mono font-black text-[var(--accent)] leading-none drop-shadow-[0_0_4px_var(--accent)]">
+              <span className="absolute -top-0.5 right-0.5 text-[8px] font-mono font-bold text-[var(--accent)] leading-none drop-shadow-[0_0_4px_var(--accent)]">
                 1
               </span>
             )}
@@ -638,18 +627,18 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 className="absolute top-0 bottom-0 left-0 bg-white/20 rounded-full hidden pointer-events-none"
               />
 
-              {/* Glowing Dynamic Song Accent Gradient Fill */}
+              {/* Single Dynamic Song Accent Fill (one solid color at a time) */}
               <div
                 ref={progressFillRef}
                 style={{
                   width: `${progressPercent}%`,
-                  background: 'linear-gradient(90deg, var(--accent), var(--song-accent, var(--accent)))',
+                  backgroundColor: 'var(--song-accent, var(--accent))',
                   boxShadow:
                     isPlaying || isDraggingProgress
                       ? '0 0 12px color-mix(in srgb, var(--song-accent, var(--accent)) 55%, transparent)'
                       : undefined,
                 }}
-                className="h-full rounded-full relative transition-none"
+                className="h-full rounded-full relative transition-colors duration-700"
               />
             </div>
 
@@ -684,15 +673,17 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
       {/* =========================================================================
           RIGHT COLUMN: Utility Island & Volume Slider
+          Secondary shortcuts (Lyrics, Sleep Timer, Theater) collapse below lg
+          so the center playback controls never overlap at minimum window width.
           ========================================================================= */}
-      <div className="flex-1 min-w-0 max-w-[340px] flex items-center justify-end gap-1 sm:gap-1.5">
-        {/* Live Lyrics button with microphone icon */}
+      <div className="min-w-0 w-full justify-self-end flex items-center justify-end gap-1 lg:gap-1">
+        {/* Live Lyrics button with microphone icon (Sidebar also provides access on narrow windows) */}
         <button
           onClick={onToggleLyrics}
-          className={`w-8 h-8 rounded-full flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer shrink-0 ${
+          className={`lg-orb-subtle hidden lg:flex w-8 h-8 items-center justify-center hover:scale-108 active:scale-95 cursor-pointer shrink-0 ${
             isLyricsActive
-              ? 'text-[var(--accent)] bg-[var(--accent-muted)] ring-1 ring-[var(--accent-border)] shadow-[0_0_10px_var(--accent-glow)]'
-              : 'text-[#94A3B8] hover:text-[var(--accent)] hover:bg-white/[0.08]'
+              ? 'lg-orb-active text-[var(--accent)]'
+              : 'text-[#94A3B8] hover:text-[var(--accent)]'
           }`}
           title={isLyricsActive ? 'Close Lyrics' : 'Live Lyrics'}
           aria-label="Toggle Lyrics"
@@ -703,10 +694,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         {/* Queue drawer toggle with count badge */}
         <button
           onClick={onToggleQueue}
-          className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer shrink-0 ${
+          className={`lg-orb-subtle relative w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center hover:scale-108 active:scale-95 cursor-pointer shrink-0 ${
             isQueueActive
-              ? 'text-[var(--accent)] bg-[var(--accent-muted)] ring-1 ring-[var(--accent-border)] shadow-[0_0_10px_var(--accent-glow)]'
-              : 'text-[#94A3B8] hover:text-[var(--accent)] hover:bg-white/[0.08]'
+              ? 'lg-orb-active text-[var(--accent)]'
+              : 'text-[#94A3B8] hover:text-[var(--accent)]'
           }`}
           title="Playing Queue"
           aria-label="Toggle Playing Queue"
@@ -720,13 +711,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         </button>
 
         {/* Sleep timer dropdown with moon icon and countdown badge */}
-        <div className="relative shrink-0" ref={sleepMenuRef}>
+        <div className="relative hidden lg:flex shrink-0" ref={sleepMenuRef}>
           <button
             onClick={() => setIsSleepMenuOpen((prev) => !prev)}
-            className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer shrink-0 ${
+            className={`lg-orb-subtle relative w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center hover:scale-108 active:scale-95 cursor-pointer shrink-0 ${
               sleepTimerMinutes !== null
-                ? 'text-[var(--accent)] bg-[var(--accent-muted)] ring-1 ring-[var(--accent-border)] shadow-[0_0_10px_var(--accent-glow)]'
-                : 'text-[#94A3B8] hover:text-[var(--accent)] hover:bg-white/[0.08]'
+                ? 'lg-orb-active text-[var(--accent)]'
+                : 'text-[#94A3B8] hover:text-[var(--accent)]'
             }`}
             title={
               sleepTimerRemainingSec !== null
@@ -745,7 +736,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
           {/* Sleep Timer Dropdown Popup */}
           {isSleepMenuOpen && (
-            <div className="absolute bottom-full mb-3 right-0 w-48 rounded-2xl bg-[#14141A]/95 backdrop-blur-2xl border border-white/[0.10] shadow-[0_16px_40px_rgba(0,0,0,0.85)] p-2.5 space-y-1 z-50 text-xs animate-in fade-in zoom-in-95 duration-150 select-none">
+            <div className="lg-modal absolute bottom-full mb-3 right-0 w-48 p-2.5 space-y-1 z-50 text-xs animate-in fade-in zoom-in-95 duration-150 select-none">
               <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8] border-b border-white/[0.08] mb-1.5 flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <Moon className="w-3 h-3 text-[var(--accent)]" />
@@ -818,15 +809,15 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           )}
         </div>
 
-        {/* Theater Now Playing button */}
+        {/* Theater Now Playing button (cover art also toggles Theater on narrow windows) */}
         {onToggleTheater && (
           <button
             type="button"
             onClick={onToggleTheater}
-            className={`w-8 h-8 rounded-full flex items-center justify-center transition-[color,background-color,transform] duration-150 hover:scale-110 active:scale-95 cursor-pointer shrink-0 ${
+            className={`lg-orb-subtle hidden lg:flex w-8 h-8 items-center justify-center hover:scale-108 active:scale-95 cursor-pointer shrink-0 ${
               isTheaterActive
-                ? 'text-[var(--accent)] bg-[var(--accent-muted)]'
-                : 'text-[#7E7A8A] hover:text-white hover:bg-white/[0.08]'
+                ? 'lg-orb-active text-[var(--accent)]'
+                : 'text-[#94A3B8] hover:text-white'
             }`}
             title="Now Playing Theater"
             aria-label="Toggle Now Playing Theater"
@@ -838,7 +829,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         {/* Mini-player popout button */}
         <button
           onClick={toggleMiniPlayer}
-          className="w-8 h-8 rounded-full flex items-center justify-center text-[#7E7A8A] hover:text-white hover:bg-white/[0.08] transition-[color,background-color,transform] duration-150 hover:scale-110 active:scale-95 cursor-pointer shrink-0"
+          className="lg-orb-subtle hidden md:flex w-8 h-8 items-center justify-center text-[#94A3B8] hover:text-white hover:scale-108 active:scale-95 cursor-pointer shrink-0"
           title="Floating Mini Player (Ctrl+M)"
           aria-label="Toggle Floating Mini Player"
         >
@@ -846,10 +837,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         </button>
 
         {/* Volume slider */}
-        <div className="flex items-center gap-1.5 sm:gap-2 pl-2 border-l border-white/[0.08] shrink-0 group/vol">
+        <div className="flex items-center gap-1 sm:gap-1.5 pl-1.5 sm:pl-2 border-l border-white/[0.08] shrink-0 group/vol">
           <button
             onClick={toggleMute}
-            className="group/mute text-[#7E7A8A] hover:text-white w-8 h-8 aspect-square rounded-full flex items-center justify-center hover:bg-white/[0.08] transition-all duration-200 active:scale-90 cursor-pointer shrink-0"
+            className="lg-orb-subtle group/mute text-[#94A3B8] hover:text-white w-7 h-7 sm:w-8 sm:h-8 aspect-square flex items-center justify-center active:scale-90 cursor-pointer shrink-0"
             title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
             aria-label="Toggle Mute"
           >
@@ -881,7 +872,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             }}
             onWheel={handleVolumeWheel}
             onKeyDown={handleVolumeKeyDown}
-            className={`relative w-16 sm:w-20 md:w-24 h-5 flex items-center select-none touch-none group/voltrack outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]/50 rounded-full ${
+            className={`relative w-12 sm:w-14 lg:w-24 h-5 flex items-center select-none touch-none group/voltrack outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]/50 rounded-full ${
               isDraggingVolume ? 'cursor-grabbing' : 'cursor-pointer'
             }`}
             title={`Volume: ${volPercent}% (Scroll or Drag to adjust)`}
@@ -892,14 +883,14 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 isDraggingVolume ? 'h-[5px]' : 'h-[4px] group-hover/voltrack:h-[5px]'
               }`}
             >
-              {/* Active filled volume with glowing gradient */}
+              {/* Active filled volume in single active accent color */}
               <div
                 ref={volumeFillRef}
                 style={{
                   width: `${volPercent}%`,
-                  background: 'var(--accent-gradient-h, linear-gradient(90deg, #1DB954, #19E6A0))',
+                  backgroundColor: 'var(--accent)',
                 }}
-                className={`h-full rounded-full transition-none ${
+                className={`h-full rounded-full transition-colors duration-300 ${
                   isDraggingVolume || volPercent > 0 ? 'shadow-[0_0_8px_var(--accent-glow)]' : ''
                 }`}
               />

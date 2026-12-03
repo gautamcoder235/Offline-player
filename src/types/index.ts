@@ -32,6 +32,16 @@ export type RepeatMode = 'off' | 'all' | 'one';
 
 export type ThemeAppearance = 'default' | 'aura_glass';
 
+export interface LiquidGlassSettings {
+  glossyButtons: boolean;
+  borderRadius: number;
+  frost: number;
+  blur: number;
+  refraction: number;
+  bezelDepth: number;
+  dispersion: number;
+}
+
 export type AccentColor = 'emerald' | 'gold' | 'slate' | 'cyan';
 
 export type ViewMode =

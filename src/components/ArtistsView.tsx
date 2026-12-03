@@ -213,28 +213,28 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
       isPlaying;
 
     return (
-      <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
-        <div className="p-4 sm:p-6 pb-2 flex flex-wrap items-center justify-between gap-3 shrink-0 border-b border-[#24222E]/60 bg-[#121118]/40 backdrop-blur-md z-10">
+      <div className="flex-1 flex flex-col min-h-0 relative">
+        <div className="p-4 sm:p-6 pb-3 flex flex-wrap items-center justify-between gap-3 shrink-0 border-b border-[#24222E]/60 bg-[#121118]/85 z-10">
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => {
                 setSelectedArtistKey(null);
                 setFilterTab('all');
               }}
-              className="group flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#16151D] hover:bg-[#201E29] text-xs font-medium text-[#AAA6B2] hover:text-[#F4F2F7] border border-[#2B2936] transition-colors cursor-pointer active:scale-95 shadow-sm"
+              className="lg-pill group flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#CBD5E1] hover:text-[#F4F2F7] cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5 discord-icon discord-icon-prev" />
               <span>All Artists</span>
             </button>
 
             {hasCollabs && (
-              <div className="flex items-center gap-1 bg-white/[0.04] p-0.5 rounded-xl border border-white/[0.08]">
+              <div className="lg-segmented flex items-center gap-1 p-0.5">
                 <button
                   type="button"
                   onClick={() => setFilterTab('all')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                     filterTab === 'all'
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-semibold shadow-sm'
+                      ? 'lg-pill-accent text-[var(--accent-contrast,#000000)] font-semibold'
                       : 'text-[#8E8A99] hover:text-[#F4F2F7]'
                   }`}
                 >
@@ -245,7 +245,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
                   onClick={() => setFilterTab('lead')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                     filterTab === 'lead'
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-semibold shadow-sm'
+                      ? 'lg-pill-accent text-[var(--accent-contrast,#000000)] font-semibold'
                       : 'text-[#8E8A99] hover:text-[#F4F2F7]'
                   }`}
                 >
@@ -256,7 +256,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
                   onClick={() => setFilterTab('collab')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                     filterTab === 'collab'
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-semibold shadow-sm'
+                      ? 'lg-pill-accent text-[var(--accent-contrast,#000000)] font-semibold'
                       : 'text-[#8E8A99] hover:text-[#F4F2F7]'
                   }`}
                 >
@@ -280,7 +280,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
                   );
                 }
               }}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--accent)] hover:opacity-95 text-[var(--accent-contrast,#000000)] text-xs font-bold shadow-md transition-all active:scale-95 cursor-pointer"
+              className="lg-pill-accent flex items-center gap-1.5 px-3.5 py-1.5 text-[var(--accent-contrast,#000000)] text-xs font-bold cursor-pointer"
             >
               {isThisArtistPlaying ? (
                 <>
@@ -298,7 +298,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
             <button
               type="button"
               onClick={() => addTracksToQueue(selectedArtist.tracks)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1E1D27] hover:bg-[#282635] text-[#F4F2F7] border border-[#2D2B3B] text-xs font-semibold shadow-sm transition-all active:scale-95 cursor-pointer"
+              className="lg-pill flex items-center gap-1.5 px-3 py-1.5 text-[#F4F2F7] text-xs font-semibold cursor-pointer"
               title="Add artist tracks to queue"
             >
               <ListOrdered className="w-3.5 h-3.5 text-[var(--accent)]" />
@@ -308,7 +308,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
             <button
               type="button"
               onClick={() => handleCreatePlaylist(selectedArtist)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1E1D27] hover:bg-[#282635] text-[#F4F2F7] hover:text-[var(--accent)] border border-[#2D2B3B] hover:border-[var(--accent-border)] text-xs font-semibold shadow-sm transition-all active:scale-95 cursor-pointer"
+              className="lg-pill flex items-center gap-1.5 px-3 py-1.5 text-[#F4F2F7] hover:text-[var(--accent)] hover:border-[var(--accent-border)] text-xs font-semibold cursor-pointer"
               title="Save all songs featuring this artist into a dedicated playlist"
             >
               {createdFeedback ? (
@@ -357,7 +357,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Quick Search */}
-          <div className="relative flex items-center bg-[#13111A]/80 border border-white/[0.07] rounded-xl px-2.5 h-8">
+          <div className="lg-input relative flex items-center px-2.5 h-8">
             <Search className="w-3.5 h-3.5 text-[#777381] mr-2 shrink-0" />
             <input
               type="text"
@@ -379,7 +379,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
           </div>
 
           {/* Category Filter Pills */}
-          <div className="flex items-center gap-0.5 bg-[#13111A]/80 border border-white/[0.07] p-0.5 rounded-xl">
+          <div className="lg-segmented flex items-center gap-0.5 p-0.5">
             {(
               [
                 { id: 'artists', label: 'Artists' },
@@ -394,7 +394,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
                 onClick={() => setCategoryFilter(opt.id)}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                   categoryFilter === opt.id
-                    ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
+                    ? 'lg-pill-accent text-[var(--accent-contrast,#000000)] font-bold'
                     : 'text-[#8E8A98] hover:text-[#F4F2F7]'
                 }`}
               >
@@ -404,7 +404,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
           </div>
 
           {/* Sort Dropdown */}
-          <div className="flex items-center gap-1.5 bg-[#13111A]/80 border border-white/[0.07] rounded-xl px-2.5 h-8">
+          <div className="lg-input flex items-center gap-1.5 px-2.5 h-8">
             <ArrowUpDown className="w-3.5 h-3.5 text-[#777381]" />
             <select
               value={sortBy}
@@ -481,7 +481,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
                           artist,
                         });
                       }}
-                      className="group p-4 rounded-2xl bg-[#141419]/75 hover:bg-[#1A1A22]/95 border border-white/[0.06] hover:border-white/[0.15] shadow-[0_4px_20px_rgba(0,0,0,0.35)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_32px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-[background-color,border-color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer flex flex-col items-center text-center gap-3.5 relative"
+                      className="lg-card group p-4 hover:border-white/[0.16] transition-[background-color,border-color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer flex flex-col items-center text-center gap-3.5 relative"
                     >
                       {/* Circular Artist Avatar Card */}
                       <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-[#141419] ring-2 ring-white/[0.08] group-hover:ring-white/[0.2] relative shadow-xl transition-[box-shadow,border-color] duration-200">
@@ -503,7 +503,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
                         )}
 
                         {/* Floating Action Buttons on Hover */}
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent opacity-0 group-hover:opacity-100 flex items-center justify-center gap-3 transition-opacity duration-200 backdrop-blur-[2px]">
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent opacity-0 group-hover:opacity-100 flex items-center justify-center gap-3 transition-opacity duration-200">
                           <button
                             type="button"
                             onClick={(e) => {
@@ -518,7 +518,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
                                 );
                               }
                             }}
-                            className="w-11 h-11 rounded-full bg-[var(--accent)] hover:opacity-95 text-[var(--accent-contrast,#000000)] shadow-[0_4px_20px_var(--accent-glow)] flex items-center justify-center transition-transform hover:scale-110 active:scale-95 cursor-pointer"
+                            className="lg-orb-accent w-11 h-11 text-[var(--accent-contrast,#000000)] flex items-center justify-center hover:scale-110 cursor-pointer"
                             title={isThisArtistPlaying ? 'Pause Artist' : 'Play Artist'}
                             aria-label={isThisArtistPlaying ? 'Pause Artist' : 'Play Artist'}
                           >
@@ -535,7 +535,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
                               e.stopPropagation();
                               handleCreatePlaylist(artist);
                             }}
-                            className="w-9 h-9 rounded-full bg-[#1A1924] hover:bg-[var(--accent)] text-[#AAA6B2] hover:text-[var(--accent-contrast,#000000)] border border-[#333142] hover:border-[var(--accent)] shadow-xl flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
+                            className="lg-orb-sm w-9 h-9 text-[#CBD5E1] hover:text-[var(--accent)] hover:border-[var(--accent)] flex items-center justify-center hover:scale-110 cursor-pointer"
                             title={`Create playlist from ${artist.name}`}
                             aria-label={`Create playlist from ${artist.name}`}
                           >
@@ -549,7 +549,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
                         <h3 className="text-xs font-bold text-[#F4F2F7] group-hover:text-[var(--accent)] truncate transition-colors">
                           {artist.name}
                         </h3>
-                        <p className="text-[11px] text-[#777381] mt-0.5 truncate">
+                        <p className="text-[11px] text-[#94A3B8]/80 tabular-nums mt-0.5 truncate">
                           {artist.tracks.length} song{artist.tracks.length === 1 ? '' : 's'}
                           {hasFeatures ? ` (${artist.collabTracks.length} feat.)` : ''}
                         </p>

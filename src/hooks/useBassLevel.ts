@@ -43,3 +43,40 @@ export function useBassLevel(ref: RefObject<HTMLElement | null>, active: boolean
     };
   }, [ref, active]);
 }
+
+/**
+ * Syncs `--bass` onto `:root` (document.documentElement) once at 60fps so every
+ * Liquid Glass control across the app shares audio-reactive rim bounce & glow.
+ */
+export function useRootBassLevel(active: boolean) {
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const root = document.documentElement;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!active || reduceMotion) {
+      root.style.setProperty('--bass', '0');
+      return;
+    }
+
+    const data = new Uint8Array(256);
+    let envelope = 0;
+    let raf = 0;
+
+    const tick = () => {
+      audioEngine.getFrequencyData(data);
+      let sum = 0;
+      for (let i = 0; i < BASS_BINS; i++) sum += data[i];
+      const raw = sum / (BASS_BINS * 255);
+      const target = Math.max(0, (raw - FLOOR) / (1 - FLOOR));
+      envelope += (target > envelope ? ATTACK : RELEASE) * (target - envelope);
+      root.style.setProperty('--bass', envelope.toFixed(3));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      root.style.setProperty('--bass', '0');
+    };
+  }, [active]);
+}

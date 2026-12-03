@@ -210,12 +210,12 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
       isPlaying;
 
     return (
-      <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
-        <div className="p-4 sm:p-6 pb-2 flex flex-wrap items-center justify-between gap-3 shrink-0 border-b border-[#24222E]/60 bg-[#121118]/40 backdrop-blur-md z-10">
+      <div className="flex-1 flex flex-col min-h-0 relative">
+        <div className="p-4 sm:p-6 pb-3 flex flex-wrap items-center justify-between gap-3 shrink-0 border-b border-[#24222E]/60 bg-[#121118]/85 z-10">
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => setSelectedAlbumKey(null)}
-              className="group flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#16151D] hover:bg-[#201E29] text-xs font-medium text-[#AAA6B2] hover:text-[#F4F2F7] border border-[#2B2936] transition-colors cursor-pointer active:scale-95 shadow-sm"
+              className="lg-pill group flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#CBD5E1] hover:text-[#F4F2F7] cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5 discord-icon discord-icon-prev" />
               <span>All Albums</span>
@@ -235,7 +235,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                   playTrack(selectedAlbum.tracks[0], selectedAlbum.tracks, `album_${selectedAlbum.key}`);
                 }
               }}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--accent)] hover:opacity-95 text-[var(--accent-contrast,#000000)] text-xs font-bold shadow-md transition-all active:scale-95 cursor-pointer"
+              className="lg-pill-accent flex items-center gap-1.5 px-3.5 py-1.5 text-[var(--accent-contrast,#000000)] text-xs font-bold cursor-pointer"
             >
               {isThisAlbumPlaying ? (
                 <>
@@ -253,7 +253,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
             <button
               type="button"
               onClick={() => addTracksToQueue(selectedAlbum.tracks)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1E1D27] hover:bg-[#282635] text-[#F4F2F7] border border-[#2D2B3B] text-xs font-semibold shadow-sm transition-all active:scale-95 cursor-pointer"
+              className="lg-pill flex items-center gap-1.5 px-3 py-1.5 text-[#F4F2F7] text-xs font-semibold cursor-pointer"
               title="Add album to queue"
             >
               <ListOrdered className="w-3.5 h-3.5 text-[var(--accent)]" />
@@ -263,7 +263,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
             <button
               type="button"
               onClick={() => handleCreatePlaylist(selectedAlbum)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1E1D27] hover:bg-[#282635] text-[#F4F2F7] hover:text-[var(--accent)] border border-[#2D2B3B] hover:border-[var(--accent-border)] text-xs font-semibold shadow-sm transition-all active:scale-95 cursor-pointer"
+              className="lg-pill flex items-center gap-1.5 px-3 py-1.5 text-[#F4F2F7] hover:text-[var(--accent)] hover:border-[var(--accent-border)] text-xs font-semibold cursor-pointer"
               title="Save this album into your playlists"
             >
               {createdFeedback ? (
@@ -310,7 +310,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Album Quick Filter */}
-          <div className="relative flex items-center bg-[#13111A]/80 border border-white/[0.07] rounded-xl px-2.5 h-8">
+          <div className="lg-input relative flex items-center px-2.5 h-8">
             <Search className="w-3.5 h-3.5 text-[#777381] mr-2 shrink-0" />
             <input
               type="text"
@@ -332,7 +332,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
           </div>
 
           {/* Type Filter Pills */}
-          <div className="flex items-center gap-0.5 bg-[#13111A]/80 border border-white/[0.07] p-0.5 rounded-xl">
+          <div className="lg-segmented flex items-center gap-0.5 p-0.5">
             {(
               [
                 { id: 'all', label: 'All' },
@@ -348,7 +348,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                 onClick={() => setFilterBy(opt.id)}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                   filterBy === opt.id
-                    ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
+                    ? 'lg-pill-accent text-[var(--accent-contrast,#000000)] font-bold'
                     : 'text-[#8E8A98] hover:text-[#F4F2F7]'
                 }`}
               >
@@ -358,7 +358,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
           </div>
 
           {/* Sort Dropdown */}
-          <div className="flex items-center gap-1.5 bg-[#13111A]/80 border border-white/[0.07] rounded-xl px-2.5 h-8">
+          <div className="lg-input flex items-center gap-1.5 px-2.5 h-8">
             <ArrowUpDown className="w-3.5 h-3.5 text-[#777381]" />
             <select
               value={sortBy}
@@ -433,7 +433,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                           album,
                         });
                       }}
-                      className="group relative p-3.5 rounded-2xl bg-[#141419]/75 hover:bg-[#1A1A22]/95 border border-white/[0.06] hover:border-white/[0.15] shadow-[0_4px_20px_rgba(0,0,0,0.35)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_32px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-[background-color,border-color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer flex flex-col gap-3"
+                      className="lg-card group relative p-3.5 hover:border-white/[0.16] transition-[background-color,border-color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer flex flex-col gap-3"
                     >
                       {/* Album Cover Art Tile */}
                       <div className="w-full aspect-square rounded-xl overflow-hidden bg-[#141419] ring-1 ring-inset ring-white/[0.08] relative shadow-lg">
@@ -456,13 +456,13 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
 
                         {/* Release Type Pill */}
                         {album.releaseType !== 'Album' && (
-                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/65 backdrop-blur-md border border-white/10 text-[9px] font-bold uppercase tracking-wider text-white/90">
+                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/75 border border-white/10 text-[9px] font-bold uppercase tracking-wider text-white/90">
                             {album.releaseType}
                           </span>
                         )}
 
                         {/* Floating Action Buttons on Hover */}
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent opacity-0 group-hover:opacity-100 flex items-center justify-center gap-3 transition-opacity duration-200 backdrop-blur-[2px]">
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent opacity-0 group-hover:opacity-100 flex items-center justify-center gap-3 transition-opacity duration-200">
                           <button
                             type="button"
                             onClick={(e) => {
@@ -473,7 +473,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                                 playTrack(album.tracks[0], album.tracks, `album_${album.key}`);
                               }
                             }}
-                            className="w-11 h-11 rounded-full bg-[var(--accent)] hover:opacity-95 text-[var(--accent-contrast,#000000)] shadow-[0_4px_20px_var(--accent-glow)] flex items-center justify-center transition-transform hover:scale-110 active:scale-95 cursor-pointer"
+                            className="lg-orb-accent w-11 h-11 text-[var(--accent-contrast,#000000)] flex items-center justify-center hover:scale-110 cursor-pointer"
                             title={isThisAlbumPlaying ? 'Pause Album' : 'Play Album'}
                             aria-label={isThisAlbumPlaying ? 'Pause Album' : 'Play Album'}
                           >
@@ -490,7 +490,7 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                               e.stopPropagation();
                               handleCreatePlaylist(album);
                             }}
-                            className="w-9 h-9 rounded-full bg-[#16151E]/90 hover:bg-[var(--accent)] text-[#AAA6B2] hover:text-[var(--accent-contrast,#000000)] border border-white/[0.12] hover:border-[var(--accent)] shadow-xl flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer"
+                            className="lg-orb-sm w-9 h-9 text-[#CBD5E1] hover:text-[var(--accent)] hover:border-[var(--accent)] flex items-center justify-center hover:scale-110 cursor-pointer"
                             title={`Save "${album.name}" as a playlist`}
                             aria-label={`Save "${album.name}" as a playlist`}
                           >
@@ -506,13 +506,13 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({
                         </h3>
                         <p className="text-[11px] text-[#9A96A5] truncate mt-0.5">{album.artist}</p>
                         <div className="flex items-center gap-1.5 mt-1">
-                          <span className="text-[10px] text-[#65616F] font-mono">
+                          <span className="text-[10.5px] text-[#94A3B8]/80 font-mono tabular-nums">
                             {album.tracks.length} track{album.tracks.length === 1 ? '' : 's'}
                           </span>
                           {album.year && (
                             <>
                               <span className="text-[10px] text-[#44414D]">•</span>
-                              <span className="text-[10px] text-[#65616F] font-mono">{album.year}</span>
+                              <span className="text-[10.5px] text-[#94A3B8]/80 font-mono tabular-nums">{album.year}</span>
                             </>
                           )}
                           {album.isCompilation && (

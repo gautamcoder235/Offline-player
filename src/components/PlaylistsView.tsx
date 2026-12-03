@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -16,7 +16,7 @@ import {
 import { usePlayer } from '../context/PlayerContext';
 import { TrackList } from './TrackList';
 import { ViewMode, Playlist } from '../types';
-import { AnimatedTrash, AnimatedFileTransfer } from './icons';
+import { AnimatedTrash, AnimatedFileTransfer, AnimatedDices } from './icons';
 import { DeletePlaylistModal } from './DeletePlaylistModal';
 import { EditPlaylistModal } from './EditPlaylistModal';
 import { groupTracksByArtist, getArtistTracks } from '../utils/artistUtils';
@@ -61,6 +61,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
     updatePlaylist,
     deletePlaylist,
     playTrack,
+    playRandomTrack,
     topTracks,
     exportPlaylistM3U,
     importPlaylistM3U,
@@ -73,7 +74,15 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
   const [autoIncludeArtistTracks, setAutoIncludeArtistTracks] = useState(true);
   const [playlistToDelete, setPlaylistToDelete] = useState<Playlist | null>(null);
   const [playlistToEdit, setPlaylistToEdit] = useState<Playlist | null>(null);
+  const [isRollingDice, setIsRollingDice] = useState(false);
   const isCreateBackdropMouseDownRef = useRef(false);
+  const diceTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (diceTimerRef.current) window.clearTimeout(diceTimerRef.current);
+    };
+  }, []);
 
   // Group artists from library for quick selection
   const libraryArtists = useMemo(() => groupTracksByArtist(tracks), [tracks]);
@@ -176,7 +185,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
         />
 
         <div
-          className="relative z-10 p-6 md:p-8 flex items-end justify-between gap-6 border-b border-white/[0.05] shrink-0 min-w-0 bg-[#0E0D14]/75 backdrop-blur-2xl"
+          className="relative z-10 p-6 md:p-8 flex items-end justify-between gap-6 border-b border-white/[0.05] shrink-0 min-w-0 bg-[#0E0D14]/88"
         >
           <div className="flex items-end gap-6 min-w-0 flex-1">
             <div
@@ -268,20 +277,39 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             {playlistTracks.length > 0 && (
-              <button
-                onClick={() => playTrack(playlistTracks[0], playlistTracks, selectedPlaylist.id)}
-                className="group/playall flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-xs transition-all duration-200 shadow-lg cursor-pointer hover:scale-[1.03] active:scale-95 shrink-0 whitespace-nowrap"
-                style={{
-                  backgroundColor: accentColor,
-                  color: playTextColor,
-                  boxShadow: `0 8px 24px ${accentColor}40`,
-                }}
-              >
-                <Play className="w-3.5 h-3.5 fill-current discord-icon discord-icon-pop" />
-                <span>Play All</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsRollingDice(true);
+                    if (diceTimerRef.current) window.clearTimeout(diceTimerRef.current);
+                    diceTimerRef.current = window.setTimeout(() => setIsRollingDice(false), 550);
+                    playRandomTrack(playlistTracks, selectedPlaylist.id);
+                  }}
+                  className="lg-pill flex items-center gap-2 px-4 py-2.5 text-[#F4F2F7] font-semibold text-xs cursor-pointer hover:scale-[1.03] shrink-0 whitespace-nowrap"
+                  title="Pick & play a random track from this playlist"
+                >
+                  <AnimatedDices
+                    isRolling={isRollingDice}
+                    className="w-3.5 h-3.5 text-[var(--accent)]"
+                  />
+                  <span>Random</span>
+                </button>
+                <button
+                  onClick={() => playTrack(playlistTracks[0], playlistTracks, selectedPlaylist.id)}
+                  className="lg-pill-accent group/playall flex items-center gap-2 px-5 py-2.5 font-semibold text-xs cursor-pointer hover:scale-[1.03] shrink-0 whitespace-nowrap"
+                  style={{
+                    backgroundColor: accentColor,
+                    color: playTextColor,
+                    boxShadow: `0 8px 24px ${accentColor}40`,
+                  }}
+                >
+                  <Play className="w-3.5 h-3.5 fill-current discord-icon discord-icon-pop" />
+                  <span>Play All</span>
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -348,7 +376,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
               };
               input.click();
             }}
-            className="group h-[34px] flex items-center gap-2 px-3.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-[#AAA6B2] hover:text-[#F4F2F7] text-xs font-medium border border-white/[0.08] transition-all duration-200 shadow-sm active:scale-95 cursor-pointer shrink-0"
+            className="lg-pill group h-[34px] flex items-center gap-2 px-3.5 text-[#CBD5E1] hover:text-[#F4F2F7] text-xs font-medium cursor-pointer shrink-0"
             title="Import .m3u or .m3u8 playlist file"
           >
             <AnimatedFileTransfer type="up" className="w-4 h-4 text-[var(--accent)]" />
@@ -357,7 +385,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
 
           <button
             onClick={() => setIsCreating(true)}
-            className="group/newpl h-[34px] flex items-center gap-2 px-4 rounded-xl bg-[var(--accent)] hover:opacity-95 text-[var(--accent-contrast,#000000)] font-semibold text-xs transition-all duration-200 shadow-lg hover:scale-[1.03] active:scale-95 cursor-pointer shrink-0"
+            className="lg-pill-accent group/newpl h-[34px] flex items-center gap-2 px-4 text-[var(--accent-contrast,#000000)] font-semibold text-xs hover:scale-[1.03] cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4 discord-icon discord-icon-pop" />
             <span>New Playlist</span>
@@ -394,7 +422,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
                   onSubmit={handleCreate}
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
-                  className="p-5 rounded-2xl bg-[#0D0B13]/95 backdrop-blur-2xl border border-white/[0.08] w-full max-w-sm space-y-4 shadow-[0_24px_64px_rgba(0,0,0,0.85)] relative overflow-hidden"
+                  className="lg-modal p-5 w-full max-w-sm space-y-4 relative overflow-hidden"
                 >
                   {/* Dynamic ambient accent glow inside create form */}
                   <div
@@ -569,22 +597,19 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
         {/* Special Hero Card: Liked Songs */}
         <div
           onClick={() => onViewChange?.('liked')}
-          className="col-span-1 sm:col-span-2 p-5 rounded-2xl bg-gradient-to-br from-[var(--accent-muted)] via-[#1A1230]/40 to-[#0F0E16]/80 backdrop-blur-xl border border-white/[0.08] hover:border-[var(--accent-border)] transition-all duration-300 cursor-pointer group flex flex-col justify-between relative shadow-[0_8px_32px_rgba(0,0,0,0.5)] hover:shadow-[0_12px_40px_var(--accent-glow)] min-h-[180px] active:scale-[0.98] overflow-hidden"
+          className="col-span-1 sm:col-span-2 p-5 rounded-2xl bg-gradient-to-br from-[var(--accent-muted)] via-[#1A1230]/45 to-[#0F0E16]/85 border border-white/[0.08] hover:border-[var(--accent-border)] transition-all duration-300 cursor-pointer group flex flex-col justify-between relative shadow-[0_8px_28px_rgba(0,0,0,0.45)] hover:shadow-[0_12px_36px_var(--accent-glow)] min-h-[180px] active:scale-[0.98] overflow-hidden"
         >
           {/* Subtle ambient corner glow */}
           <div className="absolute -top-12 -right-12 w-28 h-28 rounded-full bg-[var(--accent-muted)] blur-2xl pointer-events-none group-hover:bg-[var(--accent-muted)] transition-colors" />
 
           <div className="flex items-start justify-between relative z-10">
-            <div className="w-11 h-11 rounded-xl bg-white/[0.08] backdrop-blur-md border border-white/[0.14] flex items-center justify-center shadow-lg transition-transform duration-300 group-hover:scale-105">
+            <div className="w-11 h-11 rounded-xl bg-white/[0.08] border border-white/[0.14] flex items-center justify-center shadow-lg transition-transform duration-300 group-hover:scale-105">
               <Heart className="w-6 h-6 fill-[var(--accent)] text-[var(--accent)]" />
             </div>
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#9A96A5] bg-white/[0.06] border border-white/[0.08] px-2.5 py-0.5 rounded-full">
-              Auto Playlist
-            </span>
           </div>
 
           <div className="pr-12 relative z-10">
-            <h3 className="text-xl font-black text-[#F4F2F7] tracking-tight group-hover:text-[var(--accent)] transition-colors duration-200">
+            <h3 className="text-xl font-bold text-[#F4F2F7] tracking-tight group-hover:text-[var(--accent)] transition-colors duration-200">
               Liked Songs
             </h3>
             <p className="text-xs text-[#9A96A5] mt-1 font-medium">
@@ -598,7 +623,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
                 e.stopPropagation();
                 playTrack(likedTracks[0], likedTracks, 'liked');
               }}
-              className="group/likedplay absolute bottom-4 right-4 w-11 h-11 rounded-full bg-[var(--accent)] hover:opacity-95 text-[var(--accent-contrast,#000000)] shadow-[0_4px_20px_var(--accent-glow)] flex items-center justify-center transition-all duration-200 transform translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-[1.05] active:scale-95 cursor-pointer z-10"
+              className="lg-orb-accent group/likedplay absolute bottom-4 right-4 w-11 h-11 text-[var(--accent-contrast,#000000)] flex items-center justify-center transform translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-[1.05] cursor-pointer z-10"
               title="Play Liked Songs"
             >
               <Play className="w-5 h-5 fill-black text-black ml-0.5 discord-icon discord-icon-pop" />
@@ -609,22 +634,19 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
         {/* Special Hero Card: Top Tracks */}
         <div
           onClick={() => onViewChange?.('top_tracks')}
-          className="col-span-1 sm:col-span-2 p-5 rounded-2xl bg-gradient-to-br from-[#F5C056]/15 via-[#301C0A]/40 to-[#0F0E16]/80 backdrop-blur-xl border border-white/[0.08] hover:border-[#F5C056]/40 transition-all duration-300 cursor-pointer group flex flex-col justify-between relative shadow-[0_8px_32px_rgba(0,0,0,0.5)] hover:shadow-[0_12px_40px_rgba(245,192,86,0.15)] min-h-[180px] active:scale-[0.98] overflow-hidden"
+          className="col-span-1 sm:col-span-2 p-5 rounded-2xl bg-gradient-to-br from-[#F5C056]/15 via-[#301C0A]/45 to-[#0F0E16]/85 border border-white/[0.08] hover:border-[#F5C056]/40 transition-all duration-300 cursor-pointer group flex flex-col justify-between relative shadow-[0_8px_28px_rgba(0,0,0,0.45)] hover:shadow-[0_12px_36px_rgba(245,192,86,0.15)] min-h-[180px] active:scale-[0.98] overflow-hidden"
         >
           {/* Subtle ambient corner glow */}
           <div className="absolute -top-12 -right-12 w-28 h-28 rounded-full bg-[#F5C056]/20 blur-2xl pointer-events-none group-hover:bg-[#F5C056]/30 transition-colors" />
 
           <div className="flex items-start justify-between relative z-10">
-            <div className="w-11 h-11 rounded-xl bg-white/[0.08] backdrop-blur-md border border-white/[0.14] flex items-center justify-center shadow-lg transition-transform duration-300 group-hover:scale-105">
+            <div className="w-11 h-11 rounded-xl bg-white/[0.08] border border-white/[0.14] flex items-center justify-center shadow-lg transition-transform duration-300 group-hover:scale-105">
               <Flame className="w-6 h-6 fill-[#F5C056] text-[#F5C056]" />
             </div>
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#F5C056] bg-[#F5C056]/10 border border-[#F5C056]/20 px-2.5 py-0.5 rounded-full">
-              Most Played
-            </span>
           </div>
 
           <div className="pr-12 relative z-10">
-            <h3 className="text-xl font-black text-[#F4F2F7] tracking-tight group-hover:text-[#F5C056] transition-colors duration-200">
+            <h3 className="text-xl font-bold text-[#F4F2F7] tracking-tight group-hover:text-[#F5C056] transition-colors duration-200">
               Top Played Mix
             </h3>
             <p className="text-xs text-[#9A96A5] mt-1 font-medium">
@@ -660,7 +682,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
             <div
               key={pl.id}
               onClick={() => onSelectPlaylist(pl.id)}
-              className="p-3.5 rounded-2xl bg-[#121118]/70 hover:bg-[#181622]/90 backdrop-blur-xl border border-white/[0.06] hover:border-white/[0.14] transition-all duration-200 cursor-pointer group flex flex-col gap-3 relative shadow-[0_4px_20px_rgba(0,0,0,0.35)] hover:shadow-[0_12px_36px_rgba(0,0,0,0.6)] active:scale-[0.98] overflow-hidden"
+              className="lg-card p-3.5 hover:border-white/[0.16] transition-all duration-200 cursor-pointer group flex flex-col gap-3 relative active:scale-[0.98] overflow-hidden"
             >
               {/* Top Accent Indicator on Hover */}
               <div
@@ -709,7 +731,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
                       e.stopPropagation();
                       playTrack(playlistTracks[0], playlistTracks, pl.id);
                     }}
-                    className="absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full shadow-2xl flex items-center justify-center transition-all duration-200 transform translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-[1.06] active:scale-95 cursor-pointer"
+                    className="lg-orb-accent absolute bottom-2.5 right-2.5 w-10 h-10 flex items-center justify-center transform translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-[1.06] cursor-pointer"
                     style={{
                       backgroundColor: accentColor,
                       color: playTextColor,

@@ -3,11 +3,19 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LogicalSize, PhysicalSize } from '@tauri-apps/api/dpi';
-import { Track, RepeatMode, Playlist, ParsedLyrics, ThemeAppearance, AccentColor, SmartPlaybackSettings, AudioSessionInfo, SmartPlaybackStatus } from '../types';
+import { Track, RepeatMode, Playlist, ParsedLyrics, ThemeAppearance, AccentColor, SmartPlaybackSettings, AudioSessionInfo, SmartPlaybackStatus, LiquidGlassSettings } from '../types';
+import {
+  DEFAULT_LIQUID_GLASS_SETTINGS,
+  clampLiquidGlassSettings,
+  initLiquidGlassPointerEffects,
+  loadLiquidGlassSettings,
+  saveLiquidGlassSettings,
+  syncLiquidGlassCssVars,
+} from '../utils/liquidGlass';
 
 import { audioEngine, EQUALIZER_PRESETS } from '../services/audioEngine';
 import { setPlaybackProgress, subscribePlaybackProgress, getPlaybackProgress } from '../services/progressStore';
-import { parseLrcLyrics } from '../utils/helpers';
+import { parseLrcLyrics, pickFreshRandomTrack } from '../utils/helpers';
 import { generateM3U8, parseM3U8, downloadBlob } from '../utils/m3u';
 import {
   PlayEvent,
@@ -50,6 +58,7 @@ interface PlayerContextType {
   setSearchQuery: (q: string) => void;
   // Controls
   playTrack: (track: Track, newQueue?: Track[], sourcePlaylistId?: string | null) => Promise<void>;
+  playRandomTrack: (pool?: Track[], sourcePlaylistId?: string | null) => Track | null;
   playQueueTrack: (index: number) => Promise<void>;
   togglePlay: () => void;
   nextTrack: () => void;
@@ -95,6 +104,9 @@ interface PlayerContextType {
   toggleAlwaysOnTop: () => Promise<void>;
   themeAppearance: ThemeAppearance;
   setThemeAppearance: (appearance: ThemeAppearance) => void;
+  liquidGlassSettings: LiquidGlassSettings;
+  setLiquidGlassSettings: (next: LiquidGlassSettings | ((prev: LiquidGlassSettings) => LiquidGlassSettings)) => void;
+  resetLiquidGlassSettings: () => void;
   accentColor: AccentColor;
   setAccentColor: (accent: AccentColor) => void;
   sleepTimerMinutes: number | null;
@@ -217,6 +229,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Restore last-played track metadata and playback position from localStorage
   const [savedLastPlayed] = useState(loadSavedLastPlayed);
   const sessionTokenRef = useRef<string | null>(null);
+  const recentRandomIdsRef = useRef<string[]>([]);
 
   const [tracks, setTracks] = useState<Track[]>(loadInitialTracks);
   const [currentTrack, setCurrentTrack] = useState<Track | null>(() => savedLastPlayed?.track || null);
@@ -579,6 +592,37 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
+  const [liquidGlassSettings, setLiquidGlassSettingsState] = useState<LiquidGlassSettings>(loadLiquidGlassSettings);
+
+  const setLiquidGlassSettings = useCallback(
+    (next: LiquidGlassSettings | ((prev: LiquidGlassSettings) => LiquidGlassSettings)) => {
+      setLiquidGlassSettingsState((prev) => {
+        const resolved = clampLiquidGlassSettings(typeof next === 'function' ? next(prev) : next);
+        saveLiquidGlassSettings(resolved);
+        return resolved;
+      });
+    },
+    []
+  );
+
+  const resetLiquidGlassSettings = useCallback(() => {
+    const defaults = { ...DEFAULT_LIQUID_GLASS_SETTINGS };
+    setLiquidGlassSettingsState(defaults);
+    saveLiquidGlassSettings(defaults);
+  }, []);
+
+  useEffect(() => {
+    syncLiquidGlassCssVars(liquidGlassSettings);
+  }, [liquidGlassSettings]);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.appearance = themeAppearance;
+    }
+  }, [themeAppearance]);
+
+  useEffect(() => initLiquidGlassPointerEffects(), []);
+
   // Luxury Acoustic Accent Harmony: 'emerald' | 'gold' | 'slate' | 'cyan'
   const [accentColor, setAccentColorState] = useState<AccentColor>(() => {
     try {
@@ -686,6 +730,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setIsAlwaysOnTop(true);
         setIsMiniPlayer(true);
         if (typeof document !== 'undefined') {
+          document.documentElement.classList.add('mini-player-active');
           document.body.classList.add('mini-player-active');
         }
       } else {
@@ -714,6 +759,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         setIsMiniPlayer(false);
         if (typeof document !== 'undefined') {
+          document.documentElement.classList.remove('mini-player-active');
           document.body.classList.remove('mini-player-active');
         }
       }
@@ -1629,6 +1675,30 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }, 2000);
     },
     [fetchLyrics, resolveSessionStreamUrl, saveLastPlayed, showToast]
+  );
+
+  const playRandomTrack = useCallback(
+    (pool?: Track[], sourcePlaylistId?: string | null): Track | null => {
+      const sourcePool = pool && pool.length > 0 ? pool : tracksRef.current;
+      if (sourcePool.length === 0) return null;
+
+      const chosen = pickFreshRandomTrack(
+        sourcePool,
+        currentTrackRef.current?.id,
+        recentRandomIdsRef.current,
+      );
+      if (!chosen) return null;
+
+      const maxHistory = Math.max(1, Math.min(25, Math.floor(sourcePool.length / 2)));
+      recentRandomIdsRef.current = [
+        chosen.id,
+        ...recentRandomIdsRef.current.filter((id) => id !== chosen.id),
+      ].slice(0, maxHistory);
+
+      void playTrack(chosen, sourcePool, sourcePlaylistId);
+      return chosen;
+    },
+    [playTrack],
   );
 
   const playQueueTrack = useCallback(
@@ -2834,6 +2904,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         searchQuery,
         setSearchQuery,
         playTrack,
+        playRandomTrack,
         playQueueTrack,
         togglePlay,
         nextTrack: handleNextTrack,
@@ -2879,6 +2950,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         toggleAlwaysOnTop,
         themeAppearance,
         setThemeAppearance,
+        liquidGlassSettings,
+        setLiquidGlassSettings,
+        resetLiquidGlassSettings,
         accentColor,
         setAccentColor,
         sleepTimerMinutes,

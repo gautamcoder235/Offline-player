@@ -3,7 +3,7 @@ import { Mic2, Edit3, Check, Disc3, Sparkles } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { usePlaybackProgress } from '../services/progressStore';
 import { useSyncedLyricsClock } from '../hooks/useSyncedLyricsClock';
-import { computeKaraokeWords, getTrackColor } from '../utils/helpers';
+import { computeKaraokeWords, getTrackColor, scrollElementToCenter } from '../utils/helpers';
 
 export const LyricsView: React.FC = () => {
   const {
@@ -43,13 +43,10 @@ export const LyricsView: React.FC = () => {
     } catch {}
   }, [karaokeEnabled]);
 
-  // Auto-scroll to active lyric line
+  // Auto-scroll to active lyric line inside lyrics container only
   useEffect(() => {
     if (isEditing || !activeLineRef.current || !scrollContainerRef.current) return;
-    activeLineRef.current.scrollIntoView({
-      behavior: 'smooth',
-      block: 'center',
-    });
+    scrollElementToCenter(scrollContainerRef.current, activeLineRef.current, 'smooth');
   }, [activeLineIndex, isEditing]);
 
   const handleStartEdit = () => {
@@ -80,7 +77,7 @@ export const LyricsView: React.FC = () => {
       <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[#65616F] select-none">
         <Mic2 className="w-12 h-12 mb-3 text-[#4B4854] animate-pulse" />
         <h3 className="text-sm font-semibold text-[#9A96A5]">No Song Playing</h3>
-        <p className="text-xs text-[#65616F] mt-1">Play a track to view synchronized lyrics</p>
+        <p className="text-xs text-[#65616F] mt-1">Play a track for synced lyrics</p>
       </div>
     );
   }
@@ -88,9 +85,9 @@ export const LyricsView: React.FC = () => {
   const trackColor = getTrackColor(currentTrack.title, currentTrack.artist);
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden select-none relative bg-transparent">
+    <div className="flex-1 flex flex-col h-full min-h-0 overflow-clip select-none relative bg-transparent">
       {/* Top Bar */}
-      <div className="px-8 py-4 flex items-center justify-between border-b border-white/[0.05] z-10 bg-[#0C0B12]/80 backdrop-blur-2xl min-w-0">
+      <div className="bg-[#0B0C13]/72 px-8 py-4 flex items-center justify-between border-b border-white/[0.06] z-10 min-w-0">
         <div className="flex items-center gap-3 min-w-0 flex-1 mr-4">
           <div className="w-11 h-11 rounded-xl overflow-hidden border border-white/[0.08] shrink-0 bg-[#121019] shadow-md">
             {(() => {
@@ -123,10 +120,10 @@ export const LyricsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setKaraokeEnabled((v) => !v)}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
+                className={`lg-pill lg-capsule flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
                   karaokeEnabled
-                    ? 'bg-[var(--accent-muted)] text-[var(--accent)] border-[var(--accent-border)]'
-                    : 'bg-white/[0.04] text-[#8E8A98] border-white/[0.08] hover:text-[#F4F2F7]'
+                    ? 'lg-pill-active text-[var(--accent)]'
+                    : 'text-[#8E8A98] hover:text-[#F4F2F7]'
                 }`}
                 title="Toggle word-by-word karaoke highlight"
               >
@@ -143,7 +140,7 @@ export const LyricsView: React.FC = () => {
           {isEditing ? (
             <button
               onClick={handleSaveEdit}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--accent)] hover:opacity-95 text-[var(--accent-contrast,#000000)] text-xs font-semibold transition-all duration-150 active:scale-95 cursor-pointer shadow-md"
+              className="lg-pill-accent flex items-center gap-1.5 px-3.5 py-1.5 text-[var(--accent-contrast,#000000)] text-xs font-semibold cursor-pointer"
             >
               <Check className="w-3.5 h-3.5" />
               <span>Save</span>
@@ -151,7 +148,7 @@ export const LyricsView: React.FC = () => {
           ) : (
             <button
               onClick={handleStartEdit}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-[#9A96A5] hover:text-[#F4F2F7] text-xs font-medium border border-white/[0.06] hover:border-white/[0.12] transition-all duration-150 active:scale-95 cursor-pointer"
+              className="lg-pill flex items-center gap-1.5 px-3.5 py-1.5 text-[#CBD5E1] hover:text-[#F4F2F7] text-xs font-medium cursor-pointer"
             >
               <Edit3 className="w-3.5 h-3.5" />
               <span>Edit LRC</span>

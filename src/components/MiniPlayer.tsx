@@ -1,12 +1,11 @@
 import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Play,
-  Pause,
   Maximize2,
   Music,
   X,
 } from 'lucide-react';
+import { LiquidGlassPlayButton } from './LiquidGlassPlayButton';
 import { usePlayer } from '../context/PlayerContext';
 import { usePlaybackProgress } from '../services/progressStore';
 import { audioEngine } from '../services/audioEngine';
@@ -40,6 +39,7 @@ export const MiniPlayer: React.FC = () => {
     repeatMode,
     cycleRepeat,
     coverMap,
+    liquidGlassSettings,
   } = usePlayer();
   const { currentTime, duration } = usePlaybackProgress();
 
@@ -247,7 +247,7 @@ export const MiniPlayer: React.FC = () => {
 
   return (
     <div
-      className="w-full h-full p-3.5 flex flex-col justify-between bg-[#07060A]/95 backdrop-blur-2xl select-none overflow-hidden text-[#F4F2F7] border border-white/[0.08]"
+      className="lg-modal !rounded-[8px] w-full h-full p-3.5 flex flex-col justify-between select-none overflow-hidden text-[#F4F2F7]"
       data-tauri-drag-region
       onMouseDown={handleStartDragging}
     >
@@ -262,7 +262,7 @@ export const MiniPlayer: React.FC = () => {
           <div className="flex items-center gap-1.5 group/minivol mr-1">
             <button
               onClick={toggleMute}
-              className="group/mute p-1.5 rounded-lg text-[#777381] hover:text-[#F4F2F7] hover:bg-white/5 transition-colors duration-150 cursor-pointer"
+              className="lg-orb-subtle group/mute w-7 h-7 aspect-square flex items-center justify-center text-[#94A3B8] hover:text-[#F4F2F7] cursor-pointer shrink-0"
               title={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
               aria-label="Toggle Mute"
             >
@@ -316,7 +316,7 @@ export const MiniPlayer: React.FC = () => {
           {/* Expand to Full App */}
           <button
             onClick={toggleMiniPlayer}
-            className="group/exp p-1.5 rounded-lg text-[#777381] hover:text-[var(--accent)] hover:bg-white/5 transition-colors duration-150 cursor-pointer"
+            className="lg-orb-subtle group/exp w-7 h-7 aspect-square flex items-center justify-center text-[#94A3B8] hover:text-[var(--accent)] cursor-pointer shrink-0"
             title="Expand to Full Player (Ctrl+M)"
             aria-label="Expand Player"
           >
@@ -326,7 +326,7 @@ export const MiniPlayer: React.FC = () => {
           {/* Close / Hide to Tray */}
           <button
             onClick={handleClose}
-            className="group/close p-1.5 rounded-lg text-[#777381] hover:text-[#FF667A] hover:bg-[#FF667A]/10 transition-colors duration-150 cursor-pointer"
+            className="lg-orb-subtle group/close w-7 h-7 aspect-square flex items-center justify-center text-[#94A3B8] hover:text-[#FF667A] cursor-pointer shrink-0"
             title="Hide to Tray"
             aria-label="Close"
           >
@@ -388,11 +388,11 @@ export const MiniPlayer: React.FC = () => {
                 </button>
               )}
             </div>
-            <p className="text-xs text-[#AAA6B2] truncate leading-tight mt-1 font-medium">
+            <p className="text-[12px] text-[#94A3B8] truncate leading-tight mt-1 font-normal">
               {currentTrack?.artist || 'MusicVault Offline'}
             </p>
             {currentTrack?.album && (
-              <p className="text-[11px] text-[#65616F] truncate leading-tight mt-0.5">
+              <p className="text-[11px] text-[#94A3B8]/75 truncate leading-tight mt-0.5">
                 {currentTrack.album}
               </p>
             )}
@@ -403,7 +403,7 @@ export const MiniPlayer: React.FC = () => {
       {/* Bottom Area: Progress Scrubber & Controls */}
       <div className="space-y-2 px-1" onMouseDown={(e) => e.stopPropagation()}>
         {/* Progress Bar & Timestamps */}
-        <div className="flex items-center gap-2 text-[10px] font-mono text-[#777381]">
+        <div className="flex items-center gap-2 text-[10.5px] font-mono tabular-nums text-[#94A3B8]/80">
           <span ref={currentTimeDisplayRef} className="w-7 text-right shrink-0">{formatTime(displayedTime)}</span>
           <div
             ref={progressBarRef}
@@ -447,8 +447,8 @@ export const MiniPlayer: React.FC = () => {
         <div className="flex items-center justify-center gap-3 pt-0.5">
           <button
             onClick={toggleShuffle}
-            className={`group/shuffle p-1.5 rounded-lg transition-all duration-150 active:scale-90 cursor-pointer ${
-              shuffle ? 'text-[var(--accent)] bg-[var(--accent-muted)]' : 'text-[#65616F] hover:text-[#AAA6B2]'
+            className={`lg-orb-subtle group/shuffle w-7 h-7 aspect-square flex items-center justify-center cursor-pointer shrink-0 ${
+              shuffle ? 'lg-orb-active text-[var(--accent)]' : 'text-[#94A3B8] hover:text-white'
             }`}
             title={shuffle ? 'Shuffle On' : 'Shuffle Off'}
             aria-label="Toggle Shuffle"
@@ -458,31 +458,25 @@ export const MiniPlayer: React.FC = () => {
 
           <button
             onClick={prevTrack}
-            className="group/prev w-7 h-7 aspect-square rounded-full flex items-center justify-center text-[#AAA6B2] hover:text-white hover:bg-white/[0.08] transition-all duration-150 active:scale-90 cursor-pointer shrink-0"
+            className="lg-orb-subtle group/prev w-7 h-7 aspect-square flex items-center justify-center text-[#CBD5E1] hover:text-white cursor-pointer shrink-0"
             title="Previous Track"
             aria-label="Previous Track"
           >
             <AnimatedSkip direction="prev" className="w-4 h-4 discord-icon discord-icon-prev" />
           </button>
 
-          <button
-            onClick={togglePlay}
-            className={`group/play w-9 h-9 aspect-square rounded-full bg-[var(--accent)] hover:opacity-95 text-[var(--accent-contrast,#000000)] flex items-center justify-center shadow-lg transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer shrink-0 ${
-              isPlaying ? 'animate-breathe-glow' : ''
-            }`}
-            title="Play / Pause"
-            aria-label="Play or Pause"
-          >
-            {isPlaying ? (
-              <Pause className="w-4 h-4 fill-black text-black discord-icon discord-icon-pop" />
-            ) : (
-              <Play className="w-4 h-4 fill-black text-black ml-0.5 discord-icon discord-icon-pop" />
-            )}
-          </button>
+          <LiquidGlassPlayButton
+            size={38}
+            isPlaying={isPlaying}
+            coverUrl={currentTrack ? coverMap[currentTrack.id] || currentTrack.cover_art : null}
+            trackKey={currentTrack?.id}
+            settings={liquidGlassSettings}
+            onTogglePlay={togglePlay}
+          />
 
           <button
             onClick={nextTrack}
-            className="group/next w-7 h-7 aspect-square rounded-full flex items-center justify-center text-[#AAA6B2] hover:text-white hover:bg-white/[0.08] transition-all duration-150 active:scale-90 cursor-pointer shrink-0"
+            className="lg-orb-subtle group/next w-7 h-7 aspect-square flex items-center justify-center text-[#CBD5E1] hover:text-white cursor-pointer shrink-0"
             title="Next Track"
             aria-label="Next Track"
           >
@@ -491,8 +485,8 @@ export const MiniPlayer: React.FC = () => {
 
           <button
             onClick={cycleRepeat}
-            className={`group/repeat w-7 h-7 aspect-square rounded-full flex items-center justify-center transition-all duration-150 active:scale-90 cursor-pointer shrink-0 ${
-              repeatMode !== 'off' ? 'text-[var(--accent)] bg-[var(--accent-muted)]' : 'text-[#65616F] hover:text-[#AAA6B2] hover:bg-white/[0.08]'
+            className={`lg-orb-subtle group/repeat w-7 h-7 aspect-square flex items-center justify-center cursor-pointer shrink-0 ${
+              repeatMode !== 'off' ? 'lg-orb-active text-[var(--accent)]' : 'text-[#94A3B8] hover:text-white'
             }`}
             title={`Repeat: ${repeatMode}`}
             aria-label="Cycle Repeat Mode"

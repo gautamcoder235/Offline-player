@@ -18,6 +18,7 @@ import {
   Crown,
   Trash2,
   X,
+  ChevronRight,
   ChevronUp,
   Minus,
   Pencil,
@@ -30,6 +31,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { Track } from '../types';
 import { usePlayer } from '../context/PlayerContext';
 import { getTrackColor } from '../utils/helpers';
+import { AnimatedDices } from './icons';
 import { renderHighlightedSnippet, getMatchingLyricSnippet, isCjkText } from '../utils/lyricsSearch';
 import { getArtistPlaylistTrackIds, cleanArtistName } from '../utils/artistUtils';
 import { resolveTrackAlbumName, isJunkAlbumName, findAlbumGroupForTrack } from '../utils/albumUtils';
@@ -65,6 +67,7 @@ export const TrackList: React.FC<TrackListProps> = ({
     currentTrack,
     isPlaying,
     playTrack,
+    playRandomTrack,
     togglePlay,
     likedTrackIds,
     toggleLike,
@@ -160,13 +163,29 @@ export const TrackList: React.FC<TrackListProps> = ({
     }
   };
 
+  const [isRollingDice, setIsRollingDice] = useState(false);
+  const diceRollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (diceRollTimerRef.current) window.clearTimeout(diceRollTimerRef.current);
+    };
+  }, []);
+
   const handleHeroShuffle = () => {
     if (displayTracks.length === 0) return;
-    const randomIndex = Math.floor(Math.random() * displayTracks.length);
     if (!shuffle) {
       toggleShuffle();
     }
-    playTrack(displayTracks[randomIndex], displayTracks, playlistId);
+    playRandomTrack(displayTracks, playlistId);
+  };
+
+  const handleHeroRandomPick = () => {
+    if (displayTracks.length === 0) return;
+    setIsRollingDice(true);
+    if (diceRollTimerRef.current) window.clearTimeout(diceRollTimerRef.current);
+    diceRollTimerRef.current = window.setTimeout(() => setIsRollingDice(false), 550);
+    playRandomTrack(displayTracks, playlistId);
   };
 
   // Multi-selection state
@@ -175,12 +194,14 @@ export const TrackList: React.FC<TrackListProps> = ({
 
   // UI state for menus & modals
   const [activeMenuTrackId, setActiveMenuTrackId] = useState<string | null>(null);
+  const [rowSubmenuOpen, setRowSubmenuOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
     track: Track;
     isBatch?: boolean;
   } | null>(null);
+  const [contextSubmenu, setContextSubmenu] = useState<'playlist' | null>(null);
   const [trackToDelete, setTrackToDelete] = useState<Track | null>(null);
   const [trackToEditTags, setTrackToEditTags] = useState<Track | null>(null);
   const [isPlaylistDropdownOpen, setIsPlaylistDropdownOpen] = useState(false);
@@ -225,14 +246,14 @@ export const TrackList: React.FC<TrackListProps> = ({
     getScrollElement: () => scrollContainerRef.current,
     estimateSize: (index: number) => {
       const track = displayTracks[index];
-      if (!track) return 48;
+      if (!track) return 62;
       const hasSnippet =
         track.matchingLyricSnippet !== undefined
           ? Boolean(track.matchingLyricSnippet)
           : (searchQuery.trim().length >= 3 || isCjkText(searchQuery))
           ? Boolean(getMatchingLyricSnippet(track.id, track.lyrics, searchQuery)?.snippet)
           : false;
-      return hasSnippet ? 70 : 48;
+      return hasSnippet ? 82 : 62;
     },
     overscan: 12,
     scrollMargin,
@@ -557,6 +578,8 @@ export const TrackList: React.FC<TrackListProps> = ({
     e.preventDefault();
     e.stopPropagation();
     setActiveMenuTrackId(null);
+    setRowSubmenuOpen(false);
+    setContextSubmenu(null);
     setIsPlaylistDropdownOpen(false);
 
     const isCurrentSelection = selectedTrackIds.has(track.id);
@@ -570,8 +593,8 @@ export const TrackList: React.FC<TrackListProps> = ({
       setAnchorTrackId(track.id);
     }
 
-    const menuWidth = 240;
-    const menuHeight = isBatchMode ? 340 : 330;
+    const menuWidth = 224;
+    const menuHeight = isBatchMode ? 235 : 290;
     const x = Math.min(e.clientX, window.innerWidth - menuWidth - 12);
     const y = Math.min(e.clientY, window.innerHeight - menuHeight - 12);
 
@@ -718,14 +741,22 @@ export const TrackList: React.FC<TrackListProps> = ({
           <div className={`relative p-6 md:p-8 flex flex-col gap-5 transition-colors duration-300 ${
             isGlass
               ? 'bg-gradient-to-b from-white/[0.04] via-transparent to-transparent'
-              : 'bg-gradient-to-b from-[#181622]/80 via-[#100F15]/40 to-transparent'
-          } shrink-0 overflow-hidden`}>
-            {/* Ambient diffused atmospheric glow */}
-            <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[var(--accent)]/[0.08] blur-[100px] pointer-events-none" />
+              : 'bg-transparent'
+          } shrink-0`}>
+            {/* Ambient diffused atmospheric glow (glass mode only, fades smoothly without sharp box clip) */}
+            {isGlass && (
+              <div
+                className="absolute -top-20 -left-20 w-80 h-80 rounded-full pointer-events-none"
+                style={{
+                  background:
+                    'radial-gradient(circle, color-mix(in srgb, var(--accent) 12%, transparent) 0%, transparent 70%)',
+                }}
+              />
+            )}
 
-            <div className="flex flex-wrap items-end justify-between gap-6 relative z-10">
+            <div className="flex flex-wrap items-center justify-between gap-6 relative z-10">
               {/* Left: Artwork + Title Metadata */}
-              <div className="flex items-end gap-5 md:gap-7 min-w-[260px] flex-1">
+              <div className="flex items-center gap-5 md:gap-7 min-w-[260px] flex-1">
                 {/* Artwork Container with rich drop-shadow and hover play overlay */}
                 <div className="w-32 h-32 sm:w-36 sm:h-36 md:w-44 md:h-44 rounded-2xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.8)] border border-white/[0.12] shrink-0 bg-[#14131A] flex items-center justify-center relative group/heroart transition-transform duration-300 hover:scale-[1.02]">
                   {isCollage ? (
@@ -746,10 +777,10 @@ export const TrackList: React.FC<TrackListProps> = ({
                   <button
                     type="button"
                     onClick={handleHeroPlayAll}
-                    className="absolute inset-0 bg-black/50 opacity-0 group-hover/heroart:opacity-100 flex items-center justify-center transition-all duration-200 cursor-pointer backdrop-blur-[2px]"
+                    className="absolute inset-0 bg-black/50 opacity-0 group-hover/heroart:opacity-100 flex items-center justify-center transition-all duration-200 cursor-pointer"
                     aria-label={isThisListPlaying ? "Pause" : "Play"}
                   >
-                    <div className="w-14 h-14 rounded-full bg-[var(--accent)] text-[var(--accent-contrast,#000000)] flex items-center justify-center shadow-xl hover:scale-110 active:scale-95 transition-transform" style={{ boxShadow: '0 8px 24px var(--accent-glow)' }}>
+                    <div className="lg-orb-accent w-14 h-14 text-[var(--accent-contrast,#000000)] flex items-center justify-center hover:scale-110">
                       {isThisListPlaying ? (
                         <Pause className="w-6 h-6 fill-current" />
                       ) : (
@@ -760,31 +791,20 @@ export const TrackList: React.FC<TrackListProps> = ({
                 </div>
 
                 {/* Title & Metadata */}
-                <div className="flex flex-col gap-2 min-w-[180px] flex-1 pb-1">
-                  <span className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)] flex items-center gap-1.5">
-                    <Sparkles className="w-3 h-3 text-[var(--accent)] shrink-0" />
-                    <span className="truncate">
-                      {playlistId === 'top_tracks'
-                        ? 'Personal Affinity Engine'
-                        : title === 'Liked Songs'
-                        ? 'Playlist'
-                        : 'Collection'}
-                    </span>
-                  </span>
-
-                  <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-[#F4F2F7] tracking-tight truncate leading-tight drop-shadow-[0_2px_12px_rgba(0,0,0,0.5)]">
+                <div className="flex flex-col justify-center gap-2 min-w-[180px] flex-1">
+                  <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-[#F4F2F7] tracking-tight truncate leading-tight drop-shadow-[0_2px_12px_rgba(0,0,0,0.5)]">
                     {title}
                   </h1>
 
                   {/* Subtitle & Live Stats */}
-                  <div className="flex items-center gap-2 text-xs text-[#A9A5B3] font-medium mt-0.5 flex-wrap">
+                  <div className="flex items-center gap-2 text-xs text-[#94A3B8] font-medium tabular-nums flex-wrap">
                     <span className="text-[#F4F2F7] font-semibold">MusicVault</span>
                     <span className="text-[#555260]">•</span>
                     <span>{tracks.length} {tracks.length === 1 ? 'song' : 'songs'}</span>
                     {totalDurationStr && (
                       <>
                         <span className="text-[#555260]">•</span>
-                        <span className="font-mono text-[#8E8A98]">{totalDurationStr}</span>
+                        <span className="font-mono tabular-nums text-[#94A3B8]/85">{totalDurationStr}</span>
                       </>
                     )}
                   </div>
@@ -792,14 +812,13 @@ export const TrackList: React.FC<TrackListProps> = ({
               </div>
 
               {/* Right: Actions in Hero Header */}
-              <div className="flex items-center gap-3 shrink-0 pb-1">
+              <div className="flex items-center gap-3 shrink-0">
               {/* Play All Button */}
               <button
                 type="button"
                 onClick={handleHeroPlayAll}
                 disabled={displayTracks.length === 0}
-                className="w-12 h-12 rounded-full bg-[var(--accent)] hover:opacity-95 disabled:opacity-50 text-[var(--accent-contrast,#000000)] hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center cursor-pointer shrink-0"
-                style={{ boxShadow: '0 6px 22px var(--accent-glow)' }}
+                className="lg-orb-accent w-12 h-12 disabled:opacity-50 text-[var(--accent-contrast,#000000)] hover:scale-105 flex items-center justify-center cursor-pointer shrink-0"
                 title={isThisListPlaying ? "Pause" : "Play all"}
                 aria-label={isThisListPlaying ? "Pause" : "Play all"}
               >
@@ -815,10 +834,10 @@ export const TrackList: React.FC<TrackListProps> = ({
                 type="button"
                 onClick={handleHeroShuffle}
                 disabled={displayTracks.length === 0}
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer border ${
+                className={`lg-orb-sm w-10 h-10 flex items-center justify-center hover:scale-105 cursor-pointer ${
                   shuffle
-                    ? 'bg-[var(--accent-muted)] text-[var(--accent)] border-[var(--accent-border)] shadow-sm'
-                    : 'bg-white/[0.04] hover:bg-white/[0.08] text-[#8E8A98] hover:text-[#F4F2F7] border-white/[0.08]'
+                    ? 'lg-orb-active text-[var(--accent)]'
+                    : 'text-[#94A3B8] hover:text-[#F4F2F7]'
                 }`}
                 title={shuffle ? "Shuffle is ON (Click to toggle)" : "Shuffle play"}
                 aria-label="Shuffle"
@@ -826,12 +845,24 @@ export const TrackList: React.FC<TrackListProps> = ({
                 <Shuffle className="w-4 h-4" />
               </button>
 
+              {/* Fresh Random Song Pick Button */}
+              <button
+                type="button"
+                onClick={handleHeroRandomPick}
+                disabled={displayTracks.length === 0}
+                className="lg-orb-sm w-10 h-10 flex items-center justify-center text-[#94A3B8] hover:text-[var(--accent)] hover:scale-105 disabled:opacity-40 cursor-pointer"
+                title="Pick & play a fresh random song"
+                aria-label="Play random song"
+              >
+                <AnimatedDices isRolling={isRollingDice} className="w-4 h-4" />
+              </button>
+
               {/* Add All to Queue */}
               <button
                 type="button"
                 onClick={() => addTracksToQueue(displayTracks)}
                 disabled={displayTracks.length === 0}
-                className="w-10 h-10 rounded-full flex items-center justify-center bg-white/[0.04] hover:bg-white/[0.08] text-[#8E8A98] hover:text-[#F4F2F7] border border-white/[0.08] hover:border-white/[0.15] transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer"
+                className="lg-orb-sm w-10 h-10 flex items-center justify-center text-[#94A3B8] hover:text-[#F4F2F7] hover:scale-105 cursor-pointer"
                 title="Add all tracks to Queue"
                 aria-label="Add all to Queue"
               >
@@ -872,7 +903,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                 <button
                   type="button"
                   onClick={() => { setSortField('default'); setSortDirection('asc'); }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--accent-muted)] hover:bg-[var(--accent)]/20 text-[var(--accent)] border border-[var(--accent-border)] text-[11px] font-semibold transition-all active:scale-95 cursor-pointer"
+                  className="lg-pill-active flex items-center gap-1.5 px-3 py-1.5 text-[var(--accent)] text-[11px] font-semibold cursor-pointer"
                   title="Reset sort order to default"
                 >
                   <ArrowUpDown className="w-3 h-3" />
@@ -889,10 +920,10 @@ export const TrackList: React.FC<TrackListProps> = ({
                 <button
                   type="button"
                   onClick={() => setTopTracksTimeRange('trending')}
-                  className={`group/pill flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 active:scale-95 cursor-pointer ${
+                  className={`group/pill flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     topTracksTimeRange === 'trending'
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
-                      : 'bg-[#16151D] text-[#8E8A99] hover:text-[#F4F2F7] hover:bg-[#1E1D27] border border-[#2B2936] hover:border-[#3D3A4B]'
+                      ? 'lg-pill-accent text-[var(--accent-contrast,#000000)] font-bold'
+                      : 'lg-pill text-[#8E8A99] hover:text-[#F4F2F7]'
                   }`}
                   style={topTracksTimeRange === 'trending' ? { boxShadow: '0 2px 12px var(--accent-glow)' } : undefined}
                 >
@@ -908,10 +939,10 @@ export const TrackList: React.FC<TrackListProps> = ({
                 <button
                   type="button"
                   onClick={() => setTopTracksTimeRange('short_term')}
-                  className={`group/pill flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 active:scale-95 cursor-pointer ${
+                  className={`group/pill flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     topTracksTimeRange === 'short_term'
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
-                      : 'bg-[#16151D] text-[#8E8A99] hover:text-[#F4F2F7] hover:bg-[#1E1D27] border border-[#2B2936] hover:border-[#3D3A4B]'
+                      ? 'lg-pill-accent text-[var(--accent-contrast,#000000)] font-bold'
+                      : 'lg-pill text-[#8E8A99] hover:text-[#F4F2F7]'
                   }`}
                   style={topTracksTimeRange === 'short_term' ? { boxShadow: '0 2px 12px var(--accent-glow)' } : undefined}
                 >
@@ -927,10 +958,10 @@ export const TrackList: React.FC<TrackListProps> = ({
                 <button
                   type="button"
                   onClick={() => setTopTracksTimeRange('medium_term')}
-                  className={`group/pill flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 active:scale-95 cursor-pointer ${
+                  className={`group/pill flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     topTracksTimeRange === 'medium_term'
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
-                      : 'bg-[#16151D] text-[#8E8A99] hover:text-[#F4F2F7] hover:bg-[#1E1D27] border border-[#2B2936] hover:border-[#3D3A4B]'
+                      ? 'lg-pill-accent text-[var(--accent-contrast,#000000)] font-bold'
+                      : 'lg-pill text-[#8E8A99] hover:text-[#F4F2F7]'
                   }`}
                   style={topTracksTimeRange === 'medium_term' ? { boxShadow: '0 2px 12px var(--accent-glow)' } : undefined}
                 >
@@ -946,10 +977,10 @@ export const TrackList: React.FC<TrackListProps> = ({
                 <button
                   type="button"
                   onClick={() => setTopTracksTimeRange('all_time')}
-                  className={`group/pill flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 active:scale-95 cursor-pointer ${
+                  className={`group/pill flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     topTracksTimeRange === 'all_time'
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-bold'
-                      : 'bg-[#16151D] text-[#8E8A99] hover:text-[#F4F2F7] hover:bg-[#1E1D27] border border-[#2B2936] hover:border-[#3D3A4B]'
+                      ? 'lg-pill-accent text-[var(--accent-contrast,#000000)] font-bold'
+                      : 'lg-pill text-[#8E8A99] hover:text-[#F4F2F7]'
                   }`}
                   style={topTracksTimeRange === 'all_time' ? { boxShadow: '0 2px 12px var(--accent-glow)' } : undefined}
                 >
@@ -974,7 +1005,7 @@ export const TrackList: React.FC<TrackListProps> = ({
               <Disc3 className="w-10 h-10 mx-auto mb-3 text-[#555260] animate-pulse" />
               <p className="text-xs font-medium text-[#A9A5B3]">No songs found in this view</p>
               <p className="text-[11px] text-[#777381] mt-1">
-                Check your search query or add music directories in Settings.
+                Check your search or add folders in Settings.
               </p>
             </div>
           ) : (
@@ -983,8 +1014,8 @@ export const TrackList: React.FC<TrackListProps> = ({
               <div className={`sticky top-0 z-20 transition-all duration-200 -mx-6 md:-mx-8 px-9 md:px-11 ${
                 isScrolledHeader
                   ? isGlass
-                    ? 'bg-black/30 backdrop-blur-2xl border-b border-white/[0.08] shadow-[0_4px_20px_rgba(0,0,0,0.25)]'
-                    : 'bg-[#0E0D14]/85 backdrop-blur-2xl border-b border-white/[0.08] shadow-[0_4px_20px_rgba(0,0,0,0.35)]'
+                    ? 'bg-[#0B0C13]/92 border-b border-white/[0.08] shadow-[0_4px_16px_rgba(0,0,0,0.22)]'
+                    : 'bg-[#0E0D14]/96 border-b border-white/[0.08] shadow-[0_4px_16px_rgba(0,0,0,0.35)]'
                   : 'bg-transparent border-b border-white/[0.06]'
               } grid ${
                 hasMultiDisc
@@ -1066,7 +1097,7 @@ export const TrackList: React.FC<TrackListProps> = ({
               {/* Virtualized Contiguous Track Rows */}
               <div
                 ref={listRef}
-                className="pt-1.5"
+                className="py-2"
                 style={{
                   height: `${rowVirtualizer.getTotalSize()}px`,
                   width: '100%',
@@ -1105,7 +1136,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                         transform: `translateY(${virtualRow.start - (rowVirtualizer.options.scrollMargin ?? 0)}px)`,
                         zIndex: isMenuOpen ? 30 : 1,
                       }}
-                      className="pb-1 box-border"
+                      className="pb-2 box-border"
                     >
                       <div
                         data-track-row="true"
@@ -1153,17 +1184,13 @@ export const TrackList: React.FC<TrackListProps> = ({
                           ? 'grid-cols-[48px_minmax(0,1fr)_80px_40px] md:grid-cols-[48px_minmax(0,2.5fr)_minmax(0,1.5fr)_80px_40px]'
                           : 'grid-cols-[40px_minmax(0,1fr)_80px_40px] md:grid-cols-[40px_minmax(0,2.5fr)_minmax(0,1.5fr)_80px_40px]'
                       } items-center px-3 ${
-                        matchingSnippet ? 'min-h-[66px] py-2' : 'h-[46px] py-1'
-                      } rounded-xl transition-[background-color,border-color,color] duration-150 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]/60 ${
+                        matchingSnippet ? 'min-h-[74px] py-2' : 'h-[54px] py-1.5'
+                      } cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]/60 ${
                         flashingTrackId === track.id ? 'animate-row-flash' : ''
                       } ${
-                        isSelected
-                          ? isCurrent
-                            ? 'bg-white/[0.08] border border-white/[0.12] border-l-2 border-l-[var(--song-accent,var(--accent))] text-[#F8FAFC] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
-                            : 'bg-[var(--accent-muted)] border border-[var(--accent-border)] text-[#F8FAFC]'
-                          : isCurrent
-                          ? 'bg-white/[0.06] border border-white/[0.08] border-l-2 border-l-[var(--song-accent,var(--accent))] text-[#F8FAFC] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]'
-                          : 'border border-transparent hover:bg-white/[0.04] hover:border-white/[0.06] text-[#94A3B8]'
+                        isSelected || isCurrent
+                          ? 'lg-row-active text-[#F8FAFC]'
+                          : 'lg-row text-[#94A3B8]'
                       }`}
                     >
                       {/* Index / Play Button / Checkbox */}
@@ -1184,8 +1211,8 @@ export const TrackList: React.FC<TrackListProps> = ({
                         ) : selectedTrackIds.size > 0 ? (
                           <>
                             <span
-                              className={`inline-block font-mono text-[11px] group-hover:hidden ${
-                                isCurrent ? 'text-[var(--accent)] font-bold' : 'text-[#65616F]'
+                              className={`inline-block font-mono tabular-nums text-[12px] group-hover:hidden ${
+                                isCurrent ? 'text-[var(--accent)] font-bold' : 'text-[#94A3B8]/80'
                               }`}
                             >
                               {isCurrent ? (
@@ -1228,7 +1255,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                                   )}
                                   {isTopTracksView ? (
                                     <span
-                                      className={`font-black text-[11px] font-mono inline-flex items-center justify-center gap-0.5 ${
+                                      className={`font-bold text-[12px] font-mono tabular-nums inline-flex items-center justify-center gap-0.5 ${
                                         idx === 0
                                           ? 'text-[#E8C77A]'
                                           : idx === 1
@@ -1242,7 +1269,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                                       #{idx + 1}
                                     </span>
                                   ) : (
-                                    <span className="shrink-0">{trackNum}</span>
+                                    <span className="shrink-0">{String(trackNum).padStart(2, '0')}</span>
                                   )}
                                 </span>
                               )}
@@ -1261,8 +1288,8 @@ export const TrackList: React.FC<TrackListProps> = ({
                         ) : (
                           <>
                             <span
-                              className={`inline-block font-mono text-[11px] group-hover:hidden ${
-                                isCurrent ? 'text-[var(--accent)] font-bold' : 'text-[#65616F]'
+                              className={`inline-block font-mono tabular-nums text-[12px] group-hover:hidden ${
+                                isCurrent ? 'text-[var(--accent)] font-bold' : 'text-[#94A3B8]/80'
                               }`}
                             >
                               {isCurrent ? (
@@ -1305,7 +1332,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                                   )}
                                   {isTopTracksView ? (
                                     <span
-                                      className={`font-black text-[11px] font-mono inline-flex items-center justify-center gap-0.5 ${
+                                      className={`font-bold text-[12px] font-mono tabular-nums inline-flex items-center justify-center gap-0.5 ${
                                         idx === 0
                                           ? 'text-[#E8C77A]'
                                           : idx === 1
@@ -1319,7 +1346,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                                       #{idx + 1}
                                     </span>
                                   ) : (
-                                    <span className="shrink-0">{trackNum}</span>
+                                    <span className="shrink-0">{String(trackNum).padStart(2, '0')}</span>
                                   )}
                                 </span>
                               )}
@@ -1351,7 +1378,7 @@ export const TrackList: React.FC<TrackListProps> = ({
 
                       {/* Title & Artist */}
                       <div className="flex items-center gap-3 min-w-0 pr-3">
-                        <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-white/[0.08] shadow-sm bg-[#12111A]">
+                        <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-white/[0.08] shadow-sm bg-[#12111A]">
                           {track.cover_art ? (
                             <img
                               src={track.cover_art}
@@ -1370,7 +1397,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                         <div className="flex flex-col min-w-0 justify-center">
                           <div className="flex items-center gap-2 min-w-0">
                             <span
-                              className={`font-semibold truncate text-xs transition-colors duration-200 ${
+                              className={`text-[13.5px] leading-[1.3] font-semibold tracking-[-0.01em] truncate transition-colors duration-200 ${
                                 isCurrent
                                   ? 'text-[var(--accent)]'
                                   : isSelected
@@ -1393,7 +1420,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                               </span>
                             )}
                           </div>
-                          <span className="text-[11px] text-[#8E8A98] group-hover:text-[#A9A5B3] truncate transition-colors">
+                          <span className="text-[12px] leading-[1.3] font-normal text-[#94A3B8] group-hover:text-[#CBD5E1] truncate transition-colors">
                             {track.artist}
                           </span>
                           {matchingSnippet && (
@@ -1414,7 +1441,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                       </div>
 
                       {/* Album / Listening Stats */}
-                      <div className="hidden md:block text-[#777381] group-hover:text-[#8E8A98] truncate text-[11px] pr-3 transition-colors">
+                      <div className="hidden md:block text-[#94A3B8]/80 group-hover:text-[#CBD5E1] truncate text-[12px] font-normal pr-3 transition-colors">
                         {isTopTracksView && track.stats ? (
                           <div className="flex items-center gap-1.5 truncate">
                             <span className="text-[#AAA6B2] font-semibold">
@@ -1439,7 +1466,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                       </div>
 
                       {/* Duration & Like */}
-                      <div className="flex items-center justify-end gap-2.5 font-mono text-[11px] text-[#8E8A98] group-hover:text-[#F4F2F7] pr-2 transition-colors">
+                      <div className="flex items-center justify-end gap-2.5 font-mono tabular-nums text-[12px] text-[#94A3B8]/85 group-hover:text-[#F4F2F7] pr-2 transition-colors">
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1481,9 +1508,11 @@ export const TrackList: React.FC<TrackListProps> = ({
                             e.stopPropagation();
                             if (isMenuOpen) {
                               setActiveMenuTrackId(null);
+                              setRowSubmenuOpen(false);
                               setActionFeedback(null);
                             } else {
                               setActiveMenuTrackId(track.id);
+                              setRowSubmenuOpen(false);
                               setActionFeedback(null);
                             }
                           }}
@@ -1501,132 +1530,176 @@ export const TrackList: React.FC<TrackListProps> = ({
                         {isMenuOpen && (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className={`absolute right-0 ${
+                            className={`lg-modal absolute right-0 ${
                               idx >= tracks.length - 3
                                 ? 'bottom-8 animate-menu-enter-bottom'
                                 : 'top-7 animate-menu-enter'
-                            } w-52 p-1.5 rounded-xl bg-[#14131A]/95 backdrop-blur-2xl border border-[#2B2936] text-xs shadow-[0_16px_36px_rgba(0,0,0,0.7)] z-50`}
+                            } w-52 p-1.5 text-xs z-50`}
                           >
                             {/* Add to Queue */}
                             <button
                               onClick={() => triggerAddToQueue(track)}
-                              className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group/item"
+                              className="w-full h-8 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group/item"
                             >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                {actionFeedback?.trackId === track.id && actionFeedback.action === 'queue' ? (
-                                  <Check className="w-3.5 h-3.5 text-[var(--accent)] animate-in fade-in zoom-in-95 duration-200 shrink-0" />
+                              {actionFeedback?.trackId === track.id && actionFeedback.action === 'queue' ? (
+                                <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                              ) : (
+                                <ListPlus className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 transition-transform duration-150 group-hover/item:scale-110" />
+                              )}
+                              <span
+                                className={`truncate ${
+                                  actionFeedback?.trackId === track.id && actionFeedback.action === 'queue'
+                                    ? 'text-[var(--accent)] font-medium'
+                                    : ''
+                                }`}
+                              >
+                                {actionFeedback?.trackId === track.id && actionFeedback.action === 'queue'
+                                  ? 'Added to Queue'
+                                  : 'Add to Queue'}
+                              </span>
+                            </button>
+
+                            {/* Add to Playlist Submenu */}
+                            <div
+                              className="relative"
+                              onMouseEnter={() => setRowSubmenuOpen(true)}
+                              onMouseLeave={() => setRowSubmenuOpen(false)}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setRowSubmenuOpen((prev) => !prev)}
+                                aria-expanded={rowSubmenuOpen}
+                                className={`w-full h-8 px-2.5 rounded-lg text-left transition-all duration-150 flex items-center justify-between cursor-pointer ${
+                                  rowSubmenuOpen
+                                    ? 'bg-white/[0.1] text-[#F8FAFC]'
+                                    : 'text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08]'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2.5 min-w-0">
+                                  <ListMusic className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                                  <span className="truncate">Add to Playlist</span>
+                                </span>
+                                <ChevronRight className="w-3.5 h-3.5 text-[#7E7A8A] shrink-0" />
+                              </button>
+
+                              {rowSubmenuOpen && (
+                                <div className="absolute right-full top-0 pr-1.5 z-50">
+                                  <div className="lg-modal w-52 p-1.5 space-y-0.5 text-xs">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedTrackIds(new Set([track.id]));
+                                        setAnchorTrackId(track.id);
+                                        setActiveMenuTrackId(null);
+                                        setRowSubmenuOpen(false);
+                                        setIsNewPlaylistModalOpen(true);
+                                      }}
+                                      className="w-full h-8 px-2.5 rounded-lg text-left text-[var(--accent)] hover:bg-[var(--accent-muted)] transition-colors flex items-center gap-2 cursor-pointer font-semibold"
+                                    >
+                                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                                      <span className="truncate">New Playlist...</span>
+                                    </button>
+
+                                    {playlists.length > 0 && (
+                                      <div className="border-t border-white/[0.07] my-1 pt-1 max-h-44 overflow-y-auto space-y-0.5">
+                                        {playlists.map((pl) => {
+                                          const alreadyIn = pl.track_ids.includes(track.id);
+                                          const isPlSaved =
+                                            actionFeedback?.trackId === track.id &&
+                                            actionFeedback.action === 'playlist' &&
+                                            actionFeedback.id === pl.id;
+
+                                          return (
+                                            <button
+                                              key={pl.id}
+                                              type="button"
+                                              onClick={() => triggerAddToPlaylist(pl.id, track)}
+                                              className="w-full h-7 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] transition-colors flex items-center justify-between gap-2 cursor-pointer group/pl"
+                                            >
+                                              <span
+                                                className={`truncate flex-1 ${
+                                                  isPlSaved || alreadyIn ? 'text-[var(--accent)] font-medium' : ''
+                                                }`}
+                                              >
+                                                {isPlSaved ? `Added to ${pl.name}` : pl.name}
+                                              </span>
+                                              {isPlSaved || alreadyIn ? (
+                                                <Check className="w-3 h-3 text-[var(--accent)] shrink-0" />
+                                              ) : (
+                                                <Plus className="w-3 h-3 text-[#65616F] group-hover/pl:text-[var(--accent)] shrink-0" />
+                                              )}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Track Actions Group */}
+                            <div className="border-t border-white/[0.07] my-1 pt-1 space-y-0.5">
+                              <button
+                                onClick={() => {
+                                  setActiveMenuTrackId(null);
+                                  setRowSubmenuOpen(false);
+                                  setTrackToEditTags(track);
+                                }}
+                                className="w-full h-8 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group/item"
+                              >
+                                <Pencil className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 transition-transform duration-150 group-hover/item:scale-110" />
+                                <span className="truncate">Edit Tags &amp; Art...</span>
+                              </button>
+
+                              <button
+                                onClick={() => triggerOpenInExplorer(track)}
+                                className="w-full h-8 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group/item"
+                              >
+                                {actionFeedback?.trackId === track.id && actionFeedback.action === 'explorer' ? (
+                                  <Check className="w-3.5 h-3.5 text-[#E8C77A] shrink-0" />
                                 ) : (
-                                  <ListPlus className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 transition-transform duration-200 group-hover/item:scale-110" />
+                                  <FolderOpen className="w-3.5 h-3.5 text-[#E8C77A] shrink-0 transition-transform duration-150 group-hover/item:scale-110" />
                                 )}
                                 <span
-                                  className={`truncate transition-colors duration-200 ${
-                                    actionFeedback?.trackId === track.id && actionFeedback.action === 'queue'
-                                      ? 'text-[var(--accent)] font-medium'
+                                  className={`truncate ${
+                                    actionFeedback?.trackId === track.id && actionFeedback.action === 'explorer'
+                                      ? 'text-[#E8C77A] font-medium'
                                       : ''
                                   }`}
                                 >
-                                  {actionFeedback?.trackId === track.id && actionFeedback.action === 'queue'
-                                    ? 'Added to Queue'
-                                    : 'Add to Queue'}
+                                  {actionFeedback?.trackId === track.id && actionFeedback.action === 'explorer'
+                                    ? 'Revealed in Explorer'
+                                    : 'Reveal in Explorer'}
                                 </span>
-                              </div>
-                            </button>
-
-                            {/* Add to Playlist section */}
-                            {playlists.length > 0 && (
-                              <div className="border-t border-[#25232F] my-1 pt-1">
-                                <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] text-[#65616F] uppercase font-semibold tracking-wider">
-                                  <ListMusic className="w-3 h-3 text-[#65616F]" />
-                                  <span>Add to Playlist</span>
-                                </div>
-                                <div className="space-y-0.5 max-h-40 overflow-y-auto">
-                                  {playlists.map((pl) => {
-                                    const isPlSaved =
-                                      actionFeedback?.trackId === track.id &&
-                                      actionFeedback.action === 'playlist' &&
-                                      actionFeedback.id === pl.id;
-
-                                    return (
-                                      <button
-                                        key={pl.id}
-                                        onClick={() => triggerAddToPlaylist(pl.id, track)}
-                                        className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between gap-2 cursor-pointer group/pl text-xs"
-                                      >
-                                        <span
-                                          className={`truncate flex-1 transition-colors duration-200 ${
-                                            isPlSaved ? 'text-[var(--accent)] font-medium' : ''
-                                          }`}
-                                        >
-                                          {isPlSaved ? `Added to ${pl.name}` : pl.name}
-                                        </span>
-                                        {isPlSaved ? (
-                                          <Check className="w-3 h-3 text-[var(--accent)] animate-in fade-in zoom-in-95 duration-200 shrink-0" />
-                                        ) : (
-                                          <Plus className="w-3 h-3 text-[#65616F] group-hover/pl:text-[var(--accent)] shrink-0 transition-transform duration-200 group-hover/pl:scale-110" />
-                                        )}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Reveal in Explorer */}
-                            <div className="border-t border-[#25232F] my-1 pt-1">
-                              <button
-                                onClick={() => triggerOpenInExplorer(track)}
-                                className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group/item"
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  {actionFeedback?.trackId === track.id && actionFeedback.action === 'explorer' ? (
-                                    <Check className="w-3.5 h-3.5 text-[#E8C77A] animate-in fade-in zoom-in-95 duration-200 shrink-0" />
-                                  ) : (
-                                    <FolderOpen className="w-3.5 h-3.5 text-[#E8C77A] shrink-0 transition-transform duration-200 group-hover/item:scale-110" />
-                                  )}
-                                  <span
-                                    className={`truncate transition-colors duration-200 ${
-                                      actionFeedback?.trackId === track.id && actionFeedback.action === 'explorer'
-                                        ? 'text-[#E8C77A] font-medium'
-                                        : ''
-                                    }`}
-                                  >
-                                    {actionFeedback?.trackId === track.id && actionFeedback.action === 'explorer'
-                                      ? 'Revealed in Folder'
-                                      : 'Reveal in Explorer'}
-                                  </span>
-                                </div>
                               </button>
                             </div>
 
-                            {/* Edit Tags & Art */}
-                            <div className="border-t border-[#25232F] my-1 pt-1">
+                            {/* Destructive Actions */}
+                            <div className="border-t border-white/[0.07] my-1 pt-1 space-y-0.5">
+                              {isCustomPlaylist && (
+                                <button
+                                  onClick={() => {
+                                    removeTrackFromPlaylist(playlistId!, track.id);
+                                    setActiveMenuTrackId(null);
+                                    setRowSubmenuOpen(false);
+                                  }}
+                                  className="w-full h-8 px-2.5 rounded-lg text-left text-[#FF667A] hover:bg-[#FF667A]/15 active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group/item"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate font-medium">Remove from Playlist</span>
+                                </button>
+                              )}
                               <button
                                 onClick={() => {
                                   setActiveMenuTrackId(null);
-                                  setTrackToEditTags(track);
-                                }}
-                                className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group/item text-xs"
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <Pencil className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 transition-transform duration-200 group-hover/item:scale-110" />
-                                  <span className="truncate">Edit Tags & Art...</span>
-                                </div>
-                              </button>
-                            </div>
-
-                            {/* Delete Track */}
-                            <div className="border-t border-[#25232F] my-1 pt-1">
-                              <button
-                                onClick={() => {
-                                  setActiveMenuTrackId(null);
+                                  setRowSubmenuOpen(false);
                                   setTrackToDelete(track);
                                 }}
-                                className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#FF667A] hover:bg-[#FF667A]/15 active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group/item"
+                                className="w-full h-8 px-2.5 rounded-lg text-left text-[#FF667A] hover:bg-[#FF667A]/15 active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group/item"
                               >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <Trash2 className="w-3.5 h-3.5 text-[#FF667A] shrink-0 transition-transform duration-200 group-hover/item:scale-110" />
-                                  <span className="truncate font-medium">Delete Track...</span>
-                                </div>
+                                <Trash2 className="w-3.5 h-3.5 shrink-0 transition-transform duration-150 group-hover/item:scale-110" />
+                                <span className="truncate font-medium">Delete Track...</span>
                               </button>
                             </div>
                           </div>
@@ -1810,376 +1883,413 @@ export const TrackList: React.FC<TrackListProps> = ({
               left: `${contextMenu.x}px`,
               top: `${contextMenu.y}px`,
             }}
-            className={`w-56 p-1.5 rounded-xl ${
-              isGlass
-                ? 'bg-[#14131A]/85 backdrop-blur-2xl border border-white/[0.12] shadow-[0_25px_50px_rgba(0,0,0,0.9)]'
-                : 'bg-[#14131A]/95 backdrop-blur-2xl border border-[#2B2936] shadow-[0_20px_40px_rgba(0,0,0,0.85)]'
-            } text-xs z-50 animate-menu-enter select-none`}
+            className="lg-modal w-56 p-1.5 text-xs z-50 animate-menu-enter select-none"
             onClick={(e) => e.stopPropagation()}
           >
-            {contextMenu.isBatch ? (
-              /* Batch Context Menu */
-              <>
-                <div className="px-2.5 py-1.5 border-b border-[#25232F] mb-1">
-                  <div className="flex items-center gap-1.5 text-[var(--accent)] font-semibold text-xs">
-                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                    <span>{selectedTracksInOrder.length} songs selected</span>
-                  </div>
-                </div>
+            {(() => {
+              const flipSubLeft =
+                typeof window !== 'undefined' &&
+                contextMenu.x + 224 + 228 > window.innerWidth - 12;
+              const flipSubUp =
+                typeof window !== 'undefined' &&
+                contextMenu.y + 240 > window.innerHeight - 20;
+              const subPosClass = `${flipSubLeft ? 'right-full pr-1.5' : 'left-full pl-1.5'} ${
+                flipSubUp ? 'bottom-0' : 'top-0'
+              }`;
 
-                {/* Play Selection */}
-                <button
-                  type="button"
-                  onClick={handleBatchPlay}
-                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Play className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 fill-[var(--accent)]" />
-                    <span className="truncate">Play Selection</span>
-                  </div>
-                </button>
-
-                {/* Add Batch to Queue */}
-                <button
-                  type="button"
-                  onClick={handleBatchAddToQueue}
-                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <ListPlus className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 transition-transform duration-200 group-hover:scale-110" />
-                    <span className="truncate">Add to Queue</span>
-                  </div>
-                </button>
-
-                {/* Save Batch to Liked */}
-                <button
-                  type="button"
-                  onClick={handleBatchToggleLike}
-                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Heart className="w-3.5 h-3.5 text-[#E8C77A] shrink-0 fill-[#E8C77A]/30 transition-transform duration-200 group-hover:scale-110" />
-                    <span className="truncate">Save to Liked Songs</span>
-                  </div>
-                </button>
-
-                {/* Batch Add to Playlist Section */}
-                <div className="border-t border-[#25232F] my-1 pt-1">
-                  <div className="flex items-center justify-between px-2.5 py-1 text-[10px] text-[#65616F] uppercase font-semibold tracking-wider">
-                    <div className="flex items-center gap-1.5">
-                      <ListMusic className="w-3 h-3 text-[#65616F]" />
-                      <span>Add to Playlist</span>
+              if (contextMenu.isBatch) {
+                return (
+                  /* Batch Context Menu */
+                  <>
+                    <div className="px-2.5 py-1.5 border-b border-white/[0.07] mb-1">
+                      <div className="flex items-center gap-1.5 text-[var(--accent)] font-semibold text-xs">
+                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span>{selectedTracksInOrder.length} songs selected</span>
+                      </div>
                     </div>
-                  </div>
 
-                  {/* New Playlist from Selection */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setContextMenu(null);
-                      setIsNewPlaylistModalOpen(true);
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-[var(--accent)] hover:bg-[var(--accent-muted)] active:scale-[0.98] transition-all duration-200 flex items-center gap-2 cursor-pointer text-xs font-semibold"
-                  >
-                    <Plus className="w-3 h-3 text-[var(--accent)]" />
-                    <span className="truncate">New Playlist...</span>
-                  </button>
-
-                  {/* Existing Playlists */}
-                  {playlists.length > 0 && (
-                    <div className="space-y-0.5 max-h-32 overflow-y-auto mt-0.5">
-                      {playlists.map((pl) => (
-                        <button
-                          key={pl.id}
-                          type="button"
-                          onClick={() => handleBatchAddToPlaylist(pl.id)}
-                          className="w-full px-2.5 py-1 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between gap-2 cursor-pointer group text-xs"
-                        >
-                          <span className="truncate flex-1">{pl.name}</span>
-                          <Plus className="w-3 h-3 text-[#65616F] group-hover:text-[var(--accent)] shrink-0" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Remove from this Playlist (when in custom playlist) */}
-                {isCustomPlaylist && (
-                  <div className="border-t border-[#25232F] my-1 pt-1">
                     <button
                       type="button"
-                      onClick={() => {
-                        removeTracksFromPlaylist(
-                          playlistId!,
-                          selectedTracksInOrder.map((t) => t.id)
-                        );
-                        setSelectedTrackIds(new Set());
-                        setAnchorTrackId(null);
-                        setContextMenu(null);
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#FF667A] hover:bg-[#FF667A]/15 active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group"
+                      onClick={handleBatchPlay}
+                      className="w-full h-8 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Trash2 className="w-3.5 h-3.5 text-[#FF667A] shrink-0 transition-transform duration-200 group-hover:scale-110" />
-                        <span className="truncate font-medium">Remove from Playlist</span>
-                      </div>
+                      <Play className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 fill-[var(--accent)]" />
+                      <span className="truncate">Play Selection</span>
                     </button>
-                  </div>
-                )}
 
-                {/* Clear Selection */}
-                <div className="border-t border-[#25232F] my-1 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleBatchAddToQueue}
+                      className="w-full h-8 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group"
+                    >
+                      <ListPlus className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 transition-transform duration-150 group-hover:scale-110" />
+                      <span className="truncate">Add to Queue</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleBatchToggleLike}
+                      className="w-full h-8 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group"
+                    >
+                      <Heart className="w-3.5 h-3.5 text-[#E8C77A] shrink-0 fill-[#E8C77A]/30 transition-transform duration-150 group-hover:scale-110" />
+                      <span className="truncate">Save to Liked Songs</span>
+                    </button>
+
+                    {/* Batch Add to Playlist Submenu */}
+                    <div
+                      className="border-t border-white/[0.07] my-1 pt-1 relative"
+                      onMouseEnter={() => setContextSubmenu('playlist')}
+                      onMouseLeave={() => setContextSubmenu(null)}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setContextSubmenu((prev) => (prev === 'playlist' ? null : 'playlist'))
+                        }
+                        aria-expanded={contextSubmenu === 'playlist'}
+                        className={`w-full h-8 px-2.5 rounded-lg text-left transition-all duration-150 flex items-center justify-between cursor-pointer ${
+                          contextSubmenu === 'playlist'
+                            ? 'bg-white/[0.1] text-[#F8FAFC]'
+                            : 'text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <ListMusic className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                          <span className="truncate">Add to Playlist</span>
+                        </span>
+                        <ChevronRight className="w-3.5 h-3.5 text-[#7E7A8A] shrink-0" />
+                      </button>
+
+                      {contextSubmenu === 'playlist' && (
+                        <div className={`absolute ${subPosClass} z-50`}>
+                          <div className="lg-modal w-56 p-1.5 space-y-0.5 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setContextMenu(null);
+                                setContextSubmenu(null);
+                                setIsNewPlaylistModalOpen(true);
+                              }}
+                              className="w-full h-8 px-2.5 rounded-lg text-left text-[var(--accent)] hover:bg-[var(--accent-muted)] transition-colors flex items-center gap-2 cursor-pointer font-semibold"
+                            >
+                              <Plus className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">New Playlist...</span>
+                            </button>
+
+                            {playlists.length > 0 && (
+                              <div className="border-t border-white/[0.07] my-1 pt-1 max-h-44 overflow-y-auto space-y-0.5">
+                                {playlists.map((pl) => (
+                                  <button
+                                    key={pl.id}
+                                    type="button"
+                                    onClick={() => handleBatchAddToPlaylist(pl.id)}
+                                    className="w-full h-7 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] transition-colors flex items-center justify-between gap-2 cursor-pointer group"
+                                  >
+                                    <span className="truncate flex-1">{pl.name}</span>
+                                    <Plus className="w-3 h-3 text-[#65616F] group-hover:text-[var(--accent)] shrink-0" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="border-t border-white/[0.07] my-1 pt-1 space-y-0.5">
+                      {isCustomPlaylist && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            removeTracksFromPlaylist(
+                              playlistId!,
+                              selectedTracksInOrder.map((t) => t.id)
+                            );
+                            setSelectedTrackIds(new Set());
+                            setAnchorTrackId(null);
+                            setContextMenu(null);
+                          }}
+                          className="w-full h-8 px-2.5 rounded-lg text-left text-[#FF667A] hover:bg-[#FF667A]/15 active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate font-medium">Remove from Playlist</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTrackIds(new Set());
+                          setAnchorTrackId(null);
+                          setContextMenu(null);
+                        }}
+                        className="w-full h-8 px-2.5 rounded-lg text-left text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.08] active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Clear Selection</span>
+                      </button>
+                    </div>
+                  </>
+                );
+              }
+
+              const track = contextMenu.track;
+              const isTrackPlaying = currentTrack?.id === track.id && isPlaying;
+              const isTrackLiked = likedTrackIds.has(track.id);
+
+              return (
+                /* Single Track Clean Right-Click Menu */
+                <>
+                  <div className="px-2.5 py-1.5 border-b border-white/[0.07] mb-1">
+                    <p className="font-semibold text-[#F8FAFC] truncate text-xs">{track.title}</p>
+                    <p className="text-[10px] text-[#7E7A8A] truncate">{track.artist}</p>
+                  </div>
+
+                  {/* Primary Playback Group */}
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedTrackIds(new Set());
-                      setAnchorTrackId(null);
+                      if (currentTrack?.id === track.id) {
+                        togglePlay();
+                      } else {
+                        playTrack(track, tracks, playlistId);
+                      }
                       setContextMenu(null);
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center gap-2 cursor-pointer"
+                    className="w-full h-8 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group"
                   >
-                    <X className="w-3.5 h-3.5 text-[#777381]" />
-                    <span className="truncate">Clear Selection</span>
-                  </button>
-                </div>
-              </>
-            ) : (
-              /* Single Track Context Menu */
-              <>
-                {/* Track Summary Header */}
-                <div className="px-2.5 py-1.5 border-b border-[#25232F] mb-1">
-                  <p className="font-semibold text-[#F4F2F7] truncate text-xs">{contextMenu.track.title}</p>
-                  <p className="text-[10px] text-[#777381] truncate">{contextMenu.track.artist}</p>
-                </div>
-
-                {/* Play / Pause */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (currentTrack?.id === contextMenu.track.id) {
-                      togglePlay();
-                    } else {
-                      playTrack(contextMenu.track, tracks, playlistId);
-                    }
-                    setContextMenu(null);
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {currentTrack?.id === contextMenu.track.id && isPlaying ? (
+                    {isTrackPlaying ? (
                       <Pause className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
                     ) : (
                       <Play className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 fill-[var(--accent)]" />
                     )}
-                    <span className="truncate">
-                      {currentTrack?.id === contextMenu.track.id && isPlaying ? 'Pause' : 'Play Now'}
-                    </span>
-                  </div>
-                </button>
+                    <span className="truncate">{isTrackPlaying ? 'Pause' : 'Play Now'}</span>
+                  </button>
 
-                {/* Add to Queue */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    addToQueue(contextMenu.track);
-                    setContextMenu(null);
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <ListPlus className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addToQueue(track);
+                      setContextMenu(null);
+                    }}
+                    className="w-full h-8 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group"
+                  >
+                    <ListPlus className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 transition-transform duration-150 group-hover:scale-110" />
                     <span className="truncate">Add to Queue</span>
-                  </div>
-                </button>
+                  </button>
 
-                {/* Save to Liked */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    toggleLike(contextMenu.track.id);
-                    setContextMenu(null);
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleLike(track.id);
+                      setContextMenu(null);
+                    }}
+                    className="w-full h-8 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group"
+                  >
                     <Heart
-                      className={`w-3.5 h-3.5 transition-transform duration-200 group-hover:scale-110 ${
-                        likedTrackIds.has(contextMenu.track.id)
-                          ? 'fill-[#E8C77A] text-[#E8C77A]'
-                          : 'text-[#E8C77A]'
+                      className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 group-hover:scale-110 ${
+                        isTrackLiked ? 'fill-[#E8C77A] text-[#E8C77A]' : 'text-[#E8C77A]'
                       }`}
                     />
                     <span className="truncate">
-                      {likedTrackIds.has(contextMenu.track.id) ? 'Remove from Liked' : 'Save to Liked Songs'}
+                      {isTrackLiked ? 'Remove from Liked' : 'Save to Liked Songs'}
                     </span>
-                  </div>
-                </button>
-
-                {/* Add to Playlist */}
-                <div className="border-t border-[#25232F] my-1 pt-1">
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] text-[#65616F] uppercase font-semibold tracking-wider">
-                    <ListMusic className="w-3 h-3 text-[#65616F]" />
-                    <span>Add to Playlist</span>
-                  </div>
-
-                  {/* New Playlist from this track */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedTrackIds(new Set([contextMenu.track.id]));
-                      setAnchorTrackId(contextMenu.track.id);
-                      setContextMenu(null);
-                      setIsNewPlaylistModalOpen(true);
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-[var(--accent)] hover:bg-[var(--accent-muted)] active:scale-[0.98] transition-all duration-200 flex items-center gap-2 cursor-pointer text-xs font-semibold"
-                  >
-                    <Plus className="w-3 h-3 text-[var(--accent)]" />
-                    <span className="truncate">New Playlist...</span>
                   </button>
 
-                  {/* Create Playlist for Artist */}
-                  {contextMenu.track.artist && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const artistName = contextMenu.track.artist?.trim() || 'Unknown Artist';
-                        const artistTrackIds = getArtistPlaylistTrackIds(tracks, artistName);
-                        const artistColor = getTrackColor(artistName, 'Artist');
-                        createPlaylist(
-                          artistName,
-                          `Complete collection of ${artistTrackIds.length} songs including ${artistName}`,
-                          artistTrackIds,
-                          artistColor.bg
-                        );
-                        setContextMenu(null);
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[var(--accent)] hover:bg-[var(--accent-muted)] active:scale-[0.98] transition-all duration-200 flex items-center gap-2 cursor-pointer text-xs font-medium"
-                      title={`Create playlist containing all songs including ${contextMenu.track.artist}`}
+                  {/* Submenu & Track Tools */}
+                  <div className="border-t border-white/[0.07] my-1 pt-1 space-y-0.5">
+                    <div
+                      className="relative"
+                      onMouseEnter={() => setContextSubmenu('playlist')}
+                      onMouseLeave={() => setContextSubmenu(null)}
                     >
-                      <Mic2 className="w-3 h-3 text-[var(--accent)]" />
-                      <span className="truncate">Playlist for "{cleanArtistName(contextMenu.track.artist)}"</span>
-                    </button>
-                  )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setContextSubmenu((prev) => (prev === 'playlist' ? null : 'playlist'))
+                        }
+                        aria-expanded={contextSubmenu === 'playlist'}
+                        className={`w-full h-8 px-2.5 rounded-lg text-left transition-all duration-150 flex items-center justify-between cursor-pointer ${
+                          contextSubmenu === 'playlist'
+                            ? 'bg-white/[0.1] text-[#F8FAFC]'
+                            : 'text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <ListMusic className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                          <span className="truncate">Add to Playlist</span>
+                        </span>
+                        <ChevronRight className="w-3.5 h-3.5 text-[#7E7A8A] shrink-0" />
+                      </button>
 
-                  {/* Create Playlist for Album */}
-                  {!isJunkAlbumName(contextMenu.track.album) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const albumGroup = findAlbumGroupForTrack(tracks, contextMenu.track);
-                        const albumName = albumGroup?.name || resolveTrackAlbumName(contextMenu.track);
-                        const albumTracks = albumGroup?.tracks || [contextMenu.track];
-                        const albumColor = getTrackColor(albumName, albumGroup?.artist || contextMenu.track.artist || 'Album');
-                        createPlaylist(
-                          albumName,
-                          `${albumGroup?.releaseType || 'Album'} by ${albumGroup?.artist || contextMenu.track.artist} • ${albumTracks.length} tracks`,
-                          albumTracks.map((t) => t.id),
-                          albumColor.bg,
-                          albumGroup?.coverArt
-                        );
-                        setContextMenu(null);
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[var(--accent)] hover:bg-[var(--accent-muted)] active:scale-[0.98] transition-all duration-200 flex items-center gap-2 cursor-pointer text-xs font-medium"
-                      title={`Create playlist for album "${contextMenu.track.album}"`}
-                    >
-                      <Disc3 className="w-3 h-3 text-[var(--accent)]" />
-                      <span className="truncate">Playlist for "{contextMenu.track.album}"</span>
-                    </button>
-                  )}
+                      {contextSubmenu === 'playlist' && (
+                        <div className={`absolute ${subPosClass} z-50`}>
+                          <div className="lg-modal w-56 p-1.5 space-y-0.5 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedTrackIds(new Set([track.id]));
+                                setAnchorTrackId(track.id);
+                                setContextMenu(null);
+                                setContextSubmenu(null);
+                                setIsNewPlaylistModalOpen(true);
+                              }}
+                              className="w-full h-8 px-2.5 rounded-lg text-left text-[var(--accent)] hover:bg-[var(--accent-muted)] transition-colors flex items-center gap-2 cursor-pointer font-semibold"
+                            >
+                              <Plus className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">New Playlist...</span>
+                            </button>
 
-                  {playlists.length > 0 && (
-                    <div className="space-y-0.5 max-h-32 overflow-y-auto mt-0.5">
-                      {playlists.map((pl) => (
-                        <button
-                          key={pl.id}
-                          type="button"
-                          onClick={() => {
-                            addTrackToPlaylist(pl.id, contextMenu.track.id);
-                            setContextMenu(null);
-                          }}
-                          className="w-full px-2.5 py-1 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between gap-2 cursor-pointer group text-xs"
-                        >
-                          <span className="truncate flex-1">{pl.name}</span>
-                          <Plus className="w-3 h-3 text-[#65616F] group-hover:text-[var(--accent)] shrink-0" />
-                        </button>
-                      ))}
+                            {track.artist && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const artistName = track.artist?.trim() || 'Unknown Artist';
+                                  const artistTrackIds = getArtistPlaylistTrackIds(tracks, artistName);
+                                  const artistColor = getTrackColor(artistName, 'Artist');
+                                  createPlaylist(
+                                    artistName,
+                                    `Complete collection of ${artistTrackIds.length} songs including ${artistName}`,
+                                    artistTrackIds,
+                                    artistColor.bg
+                                  );
+                                  setContextMenu(null);
+                                  setContextSubmenu(null);
+                                }}
+                                className="w-full h-7 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[var(--accent)] hover:bg-white/[0.08] transition-colors flex items-center gap-2 cursor-pointer"
+                                title={`Create playlist containing all songs including ${track.artist}`}
+                              >
+                                <Mic2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                                <span className="truncate">
+                                  Mix: &ldquo;{cleanArtistName(track.artist)}&rdquo;
+                                </span>
+                              </button>
+                            )}
+
+                            {!isJunkAlbumName(track.album) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const albumGroup = findAlbumGroupForTrack(tracks, track);
+                                  const albumName = albumGroup?.name || resolveTrackAlbumName(track);
+                                  const albumTracks = albumGroup?.tracks || [track];
+                                  const albumColor = getTrackColor(
+                                    albumName,
+                                    albumGroup?.artist || track.artist || 'Album'
+                                  );
+                                  createPlaylist(
+                                    albumName,
+                                    `${albumGroup?.releaseType || 'Album'} by ${
+                                      albumGroup?.artist || track.artist
+                                    } • ${albumTracks.length} tracks`,
+                                    albumTracks.map((t) => t.id),
+                                    albumColor.bg,
+                                    albumGroup?.coverArt
+                                  );
+                                  setContextMenu(null);
+                                  setContextSubmenu(null);
+                                }}
+                                className="w-full h-7 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[var(--accent)] hover:bg-white/[0.08] transition-colors flex items-center gap-2 cursor-pointer"
+                                title={`Create playlist for album "${track.album}"`}
+                              >
+                                <Disc3 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                                <span className="truncate">Album: &ldquo;{track.album}&rdquo;</span>
+                              </button>
+                            )}
+
+                            {playlists.length > 0 && (
+                              <div className="border-t border-white/[0.07] my-1 pt-1 max-h-40 overflow-y-auto space-y-0.5">
+                                {playlists.map((pl) => {
+                                  const alreadyIn = pl.track_ids.includes(track.id);
+                                  return (
+                                    <button
+                                      key={pl.id}
+                                      type="button"
+                                      onClick={() => {
+                                        addTrackToPlaylist(pl.id, track.id);
+                                        setContextMenu(null);
+                                        setContextSubmenu(null);
+                                      }}
+                                      className="w-full h-7 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] transition-colors flex items-center justify-between gap-2 cursor-pointer group"
+                                    >
+                                      <span
+                                        className={`truncate flex-1 ${
+                                          alreadyIn ? 'text-[var(--accent)] font-medium' : ''
+                                        }`}
+                                      >
+                                        {pl.name}
+                                      </span>
+                                      {alreadyIn ? (
+                                        <Check className="w-3 h-3 text-[var(--accent)] shrink-0" />
+                                      ) : (
+                                        <Plus className="w-3 h-3 text-[#65616F] group-hover:text-[var(--accent)] shrink-0" />
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
 
-                {/* Remove from this Playlist (when in custom playlist) */}
-                {isCustomPlaylist && (
-                  <div className="border-t border-[#25232F] my-1 pt-1">
                     <button
                       type="button"
                       onClick={() => {
-                        removeTrackFromPlaylist(playlistId!, contextMenu.track.id);
+                        setContextMenu(null);
+                        setTrackToEditTags(track);
+                      }}
+                      className="w-full h-8 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 transition-transform duration-150 group-hover:scale-110" />
+                      <span className="truncate">Edit Tags &amp; Art...</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openInExplorer(track.file_path);
                         setContextMenu(null);
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#FF667A] hover:bg-[#FF667A]/15 active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group"
+                      className="w-full h-8 px-2.5 rounded-lg text-left text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.08] active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Trash2 className="w-3.5 h-3.5 text-[#FF667A] shrink-0 transition-transform duration-200 group-hover:scale-110" />
-                        <span className="truncate font-medium">Remove from Playlist</span>
-                      </div>
-                    </button>
-                  </div>
-                )}
-
-                {/* Reveal in Explorer */}
-                <div className="border-t border-[#25232F] my-1 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      openInExplorer(contextMenu.track.file_path);
-                      setContextMenu(null);
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <FolderOpen className="w-3.5 h-3.5 text-[#E8C77A] shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                      <FolderOpen className="w-3.5 h-3.5 text-[#E8C77A] shrink-0 transition-transform duration-150 group-hover:scale-110" />
                       <span className="truncate">Reveal in File Explorer</span>
-                    </div>
-                  </button>
-                </div>
+                    </button>
+                  </div>
 
-                {/* Edit Tags & Art */}
-                <div className="border-t border-[#25232F] my-1 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const track = contextMenu.track;
-                      setContextMenu(null);
-                      setTrackToEditTags(track);
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#AAA6B2] hover:text-[#F4F2F7] hover:bg-[#1E1D26] active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Pencil className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 transition-transform duration-200 group-hover:scale-110" />
-                      <span className="truncate">Edit Tags & Art...</span>
-                    </div>
-                  </button>
-                </div>
+                  {/* Destructive Group */}
+                  <div className="border-t border-white/[0.07] my-1 pt-1 space-y-0.5">
+                    {isCustomPlaylist && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removeTrackFromPlaylist(playlistId!, track.id);
+                          setContextMenu(null);
+                        }}
+                        className="w-full h-8 px-2.5 rounded-lg text-left text-[#FF667A] hover:bg-[#FF667A]/15 active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate font-medium">Remove from Playlist</span>
+                      </button>
+                    )}
 
-                {/* Delete Track */}
-                <div className="border-t border-[#25232F] my-1 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const track = contextMenu.track;
-                      setContextMenu(null);
-                      setTrackToDelete(track);
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#FF667A] hover:bg-[#FF667A]/15 active:scale-[0.98] transition-all duration-200 flex items-center justify-between cursor-pointer group"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Trash2 className="w-3.5 h-3.5 text-[#FF667A] shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setContextMenu(null);
+                        setTrackToDelete(track);
+                      }}
+                      className="w-full h-8 px-2.5 rounded-lg text-left text-[#FF667A] hover:bg-[#FF667A]/15 active:scale-[0.98] transition-all duration-150 flex items-center gap-2.5 cursor-pointer group"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 shrink-0 transition-transform duration-150 group-hover:scale-110" />
                       <span className="truncate font-medium">Delete Track...</span>
-                    </div>
-                  </button>
-                </div>
-              </>
-            )}
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </div>,
           document.body
         )}

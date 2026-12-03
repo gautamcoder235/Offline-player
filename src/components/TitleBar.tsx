@@ -68,8 +68,8 @@ export function TitleBar() {
       onDoubleClick={handleToggleMaximize}
       className={`flex justify-between items-center w-full h-[36px] shrink-0 transition-colors duration-200 ${
         isGlass
-          ? 'bg-[#08080B]/45 backdrop-blur-xl border-b border-white/[0.06]'
-          : 'bg-[#08080B]/95 backdrop-blur-md border-b border-white/[0.05]'
+          ? 'bg-[#0C0C12]/22 border-b border-white/[0.06]'
+          : 'bg-[#0F0F14] border-b border-white/[0.06]'
       } select-none z-50 sticky top-0 cursor-default`}
     >
       {/* Draggable Spacer */}

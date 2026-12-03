@@ -318,36 +318,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
         isCollapsed ? 'w-[68px]' : 'w-[284px]'
       } transition-[width,background-color] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-[width] h-full flex flex-col ${
         isGlass
-          ? 'bg-[#0A0910]/45 backdrop-blur-2xl border-r border-white/[0.07]'
-          : 'bg-[#0C0C10] border-r border-white/[0.05]'
+          ? 'lg-bar-surface border-r border-white/[0.08]'
+          : 'bg-[#0C0C10] border-r border-white/[0.06]'
       } select-none z-10 overflow-hidden shrink-0 no-scrollbar`}
     >
       {/* Top Header: MusicVault Brand Mark on left, Panel Toggle on right */}
       <div
         className={`h-[56px] ${
-          isCollapsed ? 'px-0 justify-center' : 'pl-3.5 pr-1 justify-between'
+          isCollapsed ? 'px-0 justify-center' : 'pl-3.5 pr-3.5 justify-between'
         } flex items-center shrink-0`}
       >
         {!isCollapsed && (
-          <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.08] shadow-[0_2px_8px_rgba(0,0,0,0.2)] select-none">
+          <div className="flex items-center gap-2.5 pl-1 select-none">
             <img
               src="/app-icon.png"
               alt="MusicVault"
               className="w-5 h-5 rounded-md object-contain shrink-0 select-none shadow-sm"
             />
-            <div className="flex items-center gap-2">
-              <span className="inline-flex rounded-full h-2 w-2 bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow)]" />
-              <span className="text-[14px] font-bold text-[#F4F2F7] tracking-tight leading-none select-none">
-                MusicVault
-              </span>
-            </div>
+            <span className="text-[14px] font-bold text-[#F4F2F7] tracking-tight leading-none select-none">
+              MusicVault
+            </span>
           </div>
         )}
         <button
           onClick={onToggle}
           className={`${
-            isCollapsed ? 'w-11 h-11' : 'w-[34px] h-[34px]'
-          } rounded-xl text-[#8E8A98] hover:text-[#F4F2F7] hover:bg-white/[0.06] border border-transparent hover:border-white/[0.08] flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer shadow-sm`}
+            isCollapsed ? 'lg-orb-sm w-11 h-11' : 'lg-orb-subtle w-[34px] h-[34px]'
+          } text-[#94A3B8] hover:text-[#F4F2F7] flex items-center justify-center cursor-pointer`}
           title={isCollapsed ? 'Expand Sidebar (Ctrl+B)' : 'Collapse Sidebar (Ctrl+B)'}
           aria-label="Toggle Sidebar"
         >
@@ -365,7 +362,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
       >
         {/* Primary Navigation: 42px row height with rounded-xl corners */}
-        <div className={`${isCollapsed ? 'px-2.5 items-center' : 'px-4'} pt-1 space-y-1.5 shrink-0 flex flex-col`}>
+        <div className={`${isCollapsed ? 'px-2.5 items-center' : 'px-4'} pt-2.5 pb-2 space-y-1.5 shrink-0 flex flex-col`}>
           {primaryNav.map((item) => {
             const Icon = item.icon;
             const isActive = currentView === item.id;
@@ -382,10 +379,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onSelectPlaylist(null);
                     onViewChange(item.id);
                   }}
-                  className={`group relative w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
+                  className={`lg-pill-subtle group relative w-11 h-11 flex items-center justify-center cursor-pointer ${
                     isActive
                       ? 'text-[#F4F2F7]'
-                      : 'text-[#8E8A98] hover:text-[#F4F2F7] hover:bg-white/[0.05]'
+                      : 'text-[#8E8A98] hover:text-[#F4F2F7]'
                   }`}
                   title={item.label}
                   aria-label={item.label}
@@ -393,19 +390,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {isActive && (
                     <motion.div
                       layoutId="sidebar-active-bg-collapsed"
-                      className="absolute inset-0 rounded-xl bg-white/[0.06] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] pointer-events-none"
+                      className="lg-pill-active absolute inset-0 pointer-events-none"
                       transition={{ type: 'spring', stiffness: 450, damping: 35 }}
                     />
                   )}
                   {isActive && (
                     <motion.div
                       layoutId="sidebar-active-capsule-collapsed"
-                      className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
+                      className="z-20 absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
                       transition={{ type: 'spring', stiffness: 450, damping: 35 }}
                     />
                   )}
                   <Icon
-                    className={`w-[18px] h-[18px] shrink-0 transition-colors ${
+                    className={`relative z-10 w-[18px] h-[18px] shrink-0 transition-colors ${
                       isPlayingThis
                         ? 'text-[var(--accent)]'
                         : isActive
@@ -415,7 +412,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     strokeWidth={1.5}
                   />
                   {isPlayingThis && (
-                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+                    <span className="z-20 absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
                   )}
                 </button>
               );
@@ -428,18 +425,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onSelectPlaylist(null);
                   onViewChange(item.id);
                 }}
-                className={`group relative w-full h-[42px] flex items-center justify-between px-3.5 rounded-xl text-xs font-medium transition-all duration-200 active:scale-[0.98] cursor-pointer ${
+                className={`lg-pill-subtle group relative w-full h-[42px] flex items-center justify-between px-3.5 text-xs font-medium cursor-pointer ${
                   isPlayingThis && !isActive
                     ? 'bg-[var(--accent-muted)] text-[var(--accent)] border border-[var(--accent-border)]'
                     : isActive
                     ? 'text-[#F4F2F7]'
-                    : 'text-[#8E8A98] hover:text-[#F4F2F7] hover:bg-white/[0.04]'
+                    : 'text-[#8E8A98] hover:text-[#F4F2F7]'
                 }`}
               >
                 {isActive && (
                   <motion.div
                     layoutId="sidebar-active-bg"
-                    className="absolute inset-0 rounded-xl bg-white/[0.06] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] pointer-events-none"
+                    className="lg-pill-active absolute inset-0 pointer-events-none"
                     transition={{ type: 'spring', stiffness: 450, damping: 35 }}
                   />
                 )}
@@ -449,7 +446,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {isActive && (
                     <motion.div
                       layoutId="sidebar-active-capsule"
-                      className="w-1 h-4 rounded-full bg-[var(--accent)] -ml-1 mr-0.5 shrink-0 shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
+                      className="relative z-20 w-1 h-4 rounded-full bg-[var(--accent)] -ml-1 mr-0.5 shrink-0 shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
                       transition={{ type: 'spring', stiffness: 450, damping: 35 }}
                     />
                   )}
@@ -495,7 +492,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                   )}
                   {item.badge !== undefined && item.badge > 0 && (
-                    <span className="text-[10px] font-mono text-[#8E8A98] bg-white/[0.04] border border-white/[0.04] px-1.5 py-0.5 rounded-md shrink-0">
+                    <span className="text-[10px] font-mono tabular-nums text-[#8E8A98] bg-white/[0.04] border border-white/[0.04] px-1.5 py-0.5 rounded-md shrink-0">
                       {item.badge}
                     </span>
                   )}
@@ -520,8 +517,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     key={tool.id}
                     onClick={tool.onClick}
-                    className={`group relative w-11 h-11 rounded-xl flex items-center justify-center border border-white/[0.04] bg-white/[0.015] hover:bg-white/[0.05] hover:border-white/[0.08] transition-all duration-200 active:scale-95 cursor-pointer ${
-                      isActive ? 'text-[#F4F2F7] border-white/[0.1] bg-white/[0.06]' : 'text-[#8E8A98] hover:text-[#F4F2F7]'
+                    className={`lg-pill-subtle group relative w-11 h-11 flex items-center justify-center cursor-pointer ${
+                      isActive ? 'text-[#F4F2F7]' : 'text-[#8E8A98] hover:text-[#F4F2F7]'
                     }`}
                     title={tool.label}
                     aria-label={tool.label}
@@ -529,19 +526,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {isActive && (
                       <motion.div
                         layoutId="sidebar-active-bg-collapsed"
-                        className="absolute inset-0 rounded-xl bg-white/[0.06] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] pointer-events-none"
+                        className="lg-pill-active absolute inset-0 pointer-events-none"
                         transition={{ type: 'spring', stiffness: 450, damping: 35 }}
                       />
                     )}
                     {isActive && (
                       <motion.div
                         layoutId="sidebar-active-capsule-collapsed"
-                        className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
+                        className="z-20 absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
                         transition={{ type: 'spring', stiffness: 450, damping: 35 }}
                       />
                     )}
                     <Icon
-                      className={`w-[18px] h-[18px] shrink-0 transition-colors ${
+                      className={`relative z-10 w-[18px] h-[18px] shrink-0 transition-colors ${
                         isActive ? 'text-[var(--accent)]' : 'text-[#8E8A98] group-hover:text-[var(--accent)]'
                       }`}
                       strokeWidth={1.5}
@@ -554,14 +551,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   key={tool.id}
                   onClick={tool.onClick}
-                  className={`group relative w-full h-[42px] flex items-center gap-3 px-3.5 rounded-xl text-xs font-medium border border-white/[0.04] bg-white/[0.015] hover:bg-white/[0.04] hover:border-white/[0.08] transition-all duration-200 active:scale-[0.98] cursor-pointer ${
-                    isActive ? 'text-[#F4F2F7] border-white/[0.1] bg-white/[0.06]' : 'text-[#8E8A98] hover:text-[#F4F2F7]'
+                  className={`lg-pill-subtle group relative w-full h-[42px] flex items-center gap-3 px-3.5 text-xs font-medium cursor-pointer ${
+                    isActive ? 'text-[#F4F2F7]' : 'text-[#8E8A98] hover:text-[#F4F2F7]'
                   }`}
                 >
                   {isActive && (
                     <motion.div
                       layoutId="sidebar-active-bg"
-                      className="absolute inset-0 rounded-xl bg-white/[0.06] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] pointer-events-none"
+                      className="lg-pill-active absolute inset-0 pointer-events-none"
                       transition={{ type: 'spring', stiffness: 450, damping: 35 }}
                     />
                   )}
@@ -569,7 +566,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {isActive && (
                       <motion.div
                         layoutId="sidebar-active-capsule"
-                        className="w-1 h-4 rounded-full bg-[var(--accent)] -ml-1 mr-0.5 shrink-0 shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
+                        className="relative z-20 w-1 h-4 rounded-full bg-[var(--accent)] -ml-1 mr-0.5 shrink-0 shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
                         transition={{ type: 'spring', stiffness: 450, damping: 35 }}
                       />
                     )}
@@ -599,10 +596,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onSelectPlaylist(null);
                 onViewChange('playlists');
               }}
-              className={`group relative w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
+              className={`lg-pill-subtle group relative w-11 h-11 flex items-center justify-center cursor-pointer ${
                 currentView === 'playlists'
-                  ? 'bg-white/[0.06] border border-white/[0.08] text-[#F4F2F7] shadow-sm'
-                  : 'text-[#8E8A98] hover:text-[#F4F2F7] hover:bg-white/[0.05]'
+                  ? 'lg-pill-active text-[#F4F2F7]'
+                  : 'text-[#8E8A98] hover:text-[#F4F2F7]'
               }`}
               title="All Playlists"
               aria-label="All Playlists"
@@ -610,12 +607,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {currentView === 'playlists' && (
                 <motion.div
                   layoutId="sidebar-active-capsule-collapsed"
-                  className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
+                  className="z-20 absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
                   transition={{ type: 'spring', stiffness: 450, damping: 35 }}
                 />
               )}
               <ListMusic
-                className={`w-[18px] h-[18px] shrink-0 transition-colors ${
+                className={`relative z-10 w-[18px] h-[18px] shrink-0 transition-colors ${
                   currentView === 'playlists' ? 'text-[var(--accent)]' : 'text-[#8E8A98] group-hover:text-[var(--accent)]'
                 }`}
                 strokeWidth={1.5}
@@ -625,7 +622,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {/* Add Playlist Icon Button with Sleek Random Mix Generator */}
             <button
               onClick={handleCreateRandomPlaylist}
-              className="w-11 h-11 rounded-xl flex items-center justify-center text-[#8E8A98] hover:text-[var(--accent)] hover:bg-[var(--accent-muted)] border border-transparent hover:border-[var(--accent-border)] transition-all duration-200 active:scale-90 cursor-pointer group"
+              className="lg-orb-sm w-11 h-11 flex items-center justify-center text-[#8E8A98] hover:text-[var(--accent)] hover:border-[var(--accent-border)] cursor-pointer group"
               title="Add Playlist (Random Mix)"
               aria-label="Add Playlist"
             >
@@ -640,7 +637,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* List of Custom Playlists in Collapsed Mode */}
             {playlists.length > 0 && (
-              <div className="space-y-1.5 max-h-48 overflow-y-auto no-scrollbar w-full flex flex-col items-center pt-1">
+              <div className="space-y-1.5 max-h-52 overflow-y-auto no-scrollbar w-full flex flex-col items-center px-1.5 py-1.5">
                 {playlists.map((pl) => {
                   const isPlActive = currentView === 'playlist_detail' && selectedPlaylistId === pl.id;
                   const isPlPlaying = playingPlaylistId === pl.id;
@@ -721,7 +718,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onSelectPlaylist(null);
                   onViewChange('playlists');
                 }}
-                className="p-1 rounded-lg text-[#8E8A98] hover:text-[#F4F2F7] hover:bg-white/[0.05] transition-all duration-150 active:scale-95 cursor-pointer"
+                className="lg-orb-subtle w-8 h-8 flex items-center justify-center text-[#94A3B8] hover:text-[#F4F2F7] cursor-pointer"
                 title="View All Playlists"
                 aria-label="All Playlists"
               >
@@ -729,7 +726,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
               <button
                 onClick={() => setIsCreatingPlaylist(!isCreatingPlaylist)}
-                className="group p-1.5 rounded-lg text-[#8E8A98] hover:text-[var(--accent)] hover:bg-white/[0.05] transition-all duration-150 active:scale-95 cursor-pointer"
+                className="lg-orb-subtle group w-8 h-8 flex items-center justify-center text-[#94A3B8] hover:text-[var(--accent)] cursor-pointer"
                 title="Create New Playlist"
                 aria-label="Create Playlist"
               >
@@ -748,7 +745,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onBlur={() => {
                     if (!newPlaylistName.trim()) setIsCreatingPlaylist(false);
                   }}
-                  className="w-full px-3 py-1.5 text-xs bg-[#13111A]/90 border border-white/[0.1] focus:border-[var(--accent)]/60 rounded-xl text-[#F4F2F7] placeholder-[#65616F] outline-none shadow-inner transition-colors"
+                  className="lg-input w-full px-3 py-1.5 text-xs focus:border-[var(--accent)]/60 text-[#F4F2F7] placeholder-[#65616F] outline-none transition-colors"
                 />
               </form>
             )}
@@ -765,7 +762,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="space-y-1">
+              <div className="space-y-1 pb-2">
                 {playlists.map((pl) => {
                   const isPlActive = currentView === 'playlist_detail' && selectedPlaylistId === pl.id;
                   const isPlPlaying = playingPlaylistId === pl.id;
@@ -773,12 +770,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   return (
                     <div
                       key={pl.id}
-                      className={`group relative flex items-center justify-between px-2.5 h-[42px] rounded-xl text-xs font-medium cursor-pointer transition-all duration-200 active:scale-[0.98] ${
+                      className={`lg-pill-subtle group relative flex items-center justify-between px-2.5 h-[42px] text-xs font-medium cursor-pointer ${
                         isPlPlaying
                           ? 'border shadow-md'
                           : isPlActive
-                          ? 'bg-white/[0.06] border border-white/[0.08] text-[#F4F2F7]'
-                          : 'text-[#8E8A98] hover:text-[#F4F2F7] hover:bg-white/[0.04]'
+                          ? 'lg-pill-active text-[#F4F2F7]'
+                          : 'text-[#8E8A98] hover:text-[#F4F2F7]'
                       }`}
                       style={
                         isPlPlaying
@@ -903,10 +900,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onSelectPlaylist(null);
               onViewChange('settings');
             }}
-            className={`group relative w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
+            className={`lg-pill-subtle group relative w-11 h-11 flex items-center justify-center cursor-pointer ${
               currentView === 'settings'
                 ? 'text-[#F4F2F7]'
-                : 'text-[#8E8A98] hover:text-[#F4F2F7] hover:bg-white/[0.05]'
+                : 'text-[#8E8A98] hover:text-[#F4F2F7]'
             }`}
             title="Settings"
             aria-label="Settings"
@@ -914,25 +911,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {currentView === 'settings' && (
               <motion.div
                 layoutId="sidebar-active-bg-collapsed"
-                className="absolute inset-0 rounded-xl bg-white/[0.06] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] pointer-events-none"
+                className="lg-pill-active absolute inset-0 pointer-events-none"
                 transition={{ type: 'spring', stiffness: 450, damping: 35 }}
               />
             )}
             {currentView === 'settings' && (
               <motion.div
                 layoutId="sidebar-active-capsule-collapsed"
-                className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
+                className="z-20 absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
                 transition={{ type: 'spring', stiffness: 450, damping: 35 }}
               />
             )}
             <AnimatedSettings
-              className={`w-[18px] h-[18px] shrink-0 transition-colors ${
+              className={`relative z-10 w-[18px] h-[18px] shrink-0 transition-colors ${
                 currentView === 'settings' ? 'text-[var(--accent)]' : 'text-[#8E8A98] group-hover:text-[var(--accent)]'
               }`}
               strokeWidth={1.5}
             />
             {hasUpdateNotification && (
-              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+              <span className="z-20 absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
             )}
           </button>
         ) : (
@@ -941,16 +938,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onSelectPlaylist(null);
               onViewChange('settings');
             }}
-            className={`group relative w-full h-[42px] flex items-center justify-between px-3.5 rounded-xl text-xs font-medium transition-all duration-200 active:scale-[0.98] cursor-pointer ${
+            className={`lg-pill-subtle group relative w-full h-[42px] flex items-center justify-between px-3.5 text-xs font-medium cursor-pointer ${
               currentView === 'settings'
                 ? 'text-[#F4F2F7]'
-                : 'text-[#8E8A98] hover:text-[#F4F2F7] hover:bg-white/[0.04]'
+                : 'text-[#8E8A98] hover:text-[#F4F2F7]'
             }`}
           >
             {currentView === 'settings' && (
               <motion.div
                 layoutId="sidebar-active-bg"
-                className="absolute inset-0 rounded-xl bg-white/[0.06] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] pointer-events-none"
+                className="lg-pill-active absolute inset-0 pointer-events-none"
                 transition={{ type: 'spring', stiffness: 450, damping: 35 }}
               />
             )}
@@ -958,7 +955,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {currentView === 'settings' && (
                 <motion.div
                   layoutId="sidebar-active-capsule"
-                  className="w-1 h-4 rounded-full bg-[var(--accent)] -ml-1 mr-0.5 shrink-0 shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
+                  className="relative z-20 w-1 h-4 rounded-full bg-[var(--accent)] -ml-1 mr-0.5 shrink-0 shadow-[0_0_8px_var(--accent-glow),0_0_16px_var(--accent-muted)]"
                   transition={{ type: 'spring', stiffness: 450, damping: 35 }}
                 />
               )}

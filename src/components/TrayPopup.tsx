@@ -13,6 +13,12 @@ import {
   ExternalLink,
   LogOut,
 } from 'lucide-react';
+import {
+  LIQUID_GLASS_STORAGE_KEY,
+  initLiquidGlassPointerEffects,
+  loadLiquidGlassSettings,
+  syncLiquidGlassCssVars,
+} from '../utils/liquidGlass';
 
 interface TrayPlaylist {
   id: string;
@@ -24,6 +30,14 @@ export const TrayPopup: React.FC = () => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    syncLiquidGlassCssVars(loadLiquidGlassSettings());
+    const stopPointerEffects = initLiquidGlassPointerEffects();
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === LIQUID_GLASS_STORAGE_KEY) {
+        syncLiquidGlassCssVars(loadLiquidGlassSettings());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
     // Ensure transparent window canvas for obsidian styling with zero square corner artifacts
     document.documentElement.classList.add('tray-popup-mode');
     document.body.classList.add('tray-popup-mode');
@@ -67,7 +81,9 @@ export const TrayPopup: React.FC = () => {
     });
 
     return () => {
+      stopPointerEffects();
       window.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('storage', handleStorage);
       unlisten.then((fn) => fn());
     };
   }, []);
@@ -98,7 +114,7 @@ export const TrayPopup: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 w-full h-full bg-[#07060A]/95 backdrop-blur-2xl border border-white/[0.08] rounded-xl shadow-[0_16px_40px_rgba(0,0,0,0.95)] p-2.5 flex flex-col select-none text-[#F4F2F7] overflow-hidden box-border"
+      className="lg-modal fixed inset-0 w-full h-full p-2.5 flex flex-col select-none text-[#F4F2F7] overflow-hidden box-border"
       style={{
         width: '100vw',
         height: '100vh',
@@ -121,7 +137,7 @@ export const TrayPopup: React.FC = () => {
       <div
         ref={scrollContainerRef}
         tabIndex={0}
-        className="flex-1 overflow-y-auto overflow-x-hidden py-1 space-y-2 min-h-0 pr-1 overscroll-contain select-none focus:outline-none"
+        className="flex-1 overflow-y-auto overflow-x-hidden py-1.5 px-1.5 -mx-1.5 space-y-2 min-h-0 overscroll-contain select-none focus:outline-none"
         style={{
           scrollbarWidth: 'thin',
           scrollbarColor: 'rgba(255, 255, 255, 0.28) transparent',

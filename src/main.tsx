@@ -1,3 +1,4 @@
+import "@fontsource-variable/inter";
 import "./tauriMock";
 import React from "react";
 import ReactDOM from "react-dom/client";

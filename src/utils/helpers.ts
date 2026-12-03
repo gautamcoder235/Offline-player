@@ -1,10 +1,27 @@
-import { LyricLine, LyricWord, ParsedLyrics } from '../types';
+import { LyricLine, LyricWord, ParsedLyrics, Track } from '../types';
 
 export function formatTime(seconds: number): string {
   if (isNaN(seconds) || seconds < 0) return '0:00';
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+}
+
+/**
+ * Centers a child element strictly inside its scroll container without using
+ * `Element.scrollIntoView`, which can unexpectedly scroll `overflow-hidden` ancestor shells.
+ */
+export function scrollElementToCenter(
+  container: HTMLElement | null,
+  target: HTMLElement | null,
+  behavior: ScrollBehavior = 'smooth'
+): void {
+  if (!container || !target) return;
+  const cRect = container.getBoundingClientRect();
+  const tRect = target.getBoundingClientRect();
+  const nextTop =
+    container.scrollTop + (tRect.top - cRect.top) - cRect.height / 2 + tRect.height / 2;
+  container.scrollTo({ top: Math.max(0, nextTop), behavior });
 }
 
 export function formatBytes(bytes: number): string {
@@ -215,4 +232,72 @@ export function computeKaraokeWords(line: LyricLine, nextLineTime: number): Lyri
       text: word,
     };
   });
+}
+
+/**
+ * Picks a random track with anti-repeat filtering and a subtle "Fresh Rotation"
+ * bias toward tracks that haven't been played recently.
+ */
+export function pickFreshRandomTrack(
+  candidates: Track[],
+  currentTrackId?: string | null,
+  recentTrackIds?: ReadonlySet<string> | readonly string[],
+): Track | null {
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0];
+
+  const withoutCurrent = currentTrackId
+    ? candidates.filter((t) => t.id !== currentTrackId)
+    : candidates;
+  const basePool = withoutCurrent.length > 0 ? withoutCurrent : candidates;
+
+  const recentSet =
+    recentTrackIds instanceof Set
+      ? recentTrackIds
+      : recentTrackIds
+      ? new Set(recentTrackIds)
+      : null;
+
+  const freshPool =
+    recentSet && recentSet.size > 0
+      ? basePool.filter((t) => !recentSet.has(t.id))
+      : basePool;
+  const pool = freshPool.length > 0 ? freshPool : basePool;
+
+  const now = Date.now();
+  const oneDayMs = 24 * 60 * 60 * 1000;
+  const sevenDaysMs = 7 * oneDayMs;
+
+  let totalWeight = 0;
+  const weights = pool.map((t) => {
+    const rawTs = t.stats?.lastPlayedAt ?? t.last_played ?? 0;
+    const lastMs = rawTs > 0 ? (rawTs > 1e12 ? rawTs : rawTs * 1000) : 0;
+    const plays = t.stats?.playCount ?? t.playCount ?? 0;
+
+    let weight = 1.0;
+    if (plays === 0 && lastMs === 0) {
+      weight = 2.8;
+    } else if (lastMs === 0 || now - lastMs > sevenDaysMs) {
+      weight = 2.1;
+    } else if (now - lastMs > oneDayMs) {
+      weight = 1.5;
+    } else {
+      weight = 0.7;
+    }
+
+    if (plays > 15) {
+      weight *= 0.85;
+    }
+    totalWeight += weight;
+    return weight;
+  });
+
+  let roll = Math.random() * totalWeight;
+  for (let i = 0; i < pool.length; i++) {
+    roll -= weights[i];
+    if (roll <= 0) {
+      return pool[i];
+    }
+  }
+  return pool[pool.length - 1];
 }

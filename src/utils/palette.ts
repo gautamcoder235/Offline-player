@@ -96,32 +96,44 @@ export async function extractPalette(src: string, cacheKey: string): Promise<Pal
 
     const picked: Swatch[] = [baseSwatch];
 
-    // Look for natural analogous neighbors in the artwork (within 15° to 48° hue window)
+    // Look for one natural analogous neighbor (14°–48°) and one contrasting secondary color (>=45°)
     for (const b of ranked.slice(1)) {
       if (b.w < topBin.w * 0.12) break;
       const hCandidate = b.h / b.w;
       const dist = hueDist(baseSwatch.h, hCandidate);
       if (dist >= 14 && dist <= 48) {
         picked.push({ h: hCandidate, s: b.s / b.w, l: b.l / b.w });
-        if (picked.length === 3) break;
+        break;
       }
     }
 
-    // If artwork does not have natural analogous bins, mathematically derive an analogous harmony arc (±26°)
-    const analogousOffsets = [0, 26, -22];
+    for (const b of ranked.slice(1)) {
+      if (picked.length >= 3) break;
+      if (b.w < topBin.w * 0.16) break;
+      const hCandidate = b.h / b.w;
+      const distFromBase = hueDist(baseSwatch.h, hCandidate);
+      const alreadyPicked = picked.some((p) => hueDist(p.h, hCandidate) < 22);
+      if (distFromBase >= 45 && !alreadyPicked) {
+        picked.push({ h: hCandidate, s: b.s / b.w, l: b.l / b.w });
+        break;
+      }
+    }
+
+    // Fill remaining slots with a subtle analogous arc (±26°) if cover art is mostly monochrome
+    const analogousOffsets = [0, 26, -24];
     while (picked.length < 3) {
       const offset = analogousOffsets[picked.length];
       picked.push({
         h: (baseSwatch.h + offset + 360) % 360,
-        s: clamp(baseSwatch.s * 0.95, 0.45, 0.85),
-        l: clamp(baseSwatch.l + (picked.length === 1 ? 0.05 : -0.05), 0.32, 0.52),
+        s: clamp(baseSwatch.s * 0.96, 0.48, 0.88),
+        l: clamp(baseSwatch.l + (picked.length === 1 ? 0.05 : -0.04), 0.32, 0.54),
       });
     }
 
-    // Clamp so neon/pastel covers don't wash out white text
+    // Clamp so neon/pastel covers stay vibrant without washing out white text
     const css = picked.map(({ h, s, l }) => {
-      const S = clamp(s * 1.1, 0.45, 0.9);
-      const L = clamp(l, 0.3, 0.55);
+      const S = clamp(s * 1.15, 0.48, 0.92);
+      const L = clamp(l, 0.32, 0.56);
       return `hsl(${h.toFixed(0)} ${(S * 100).toFixed(0)}% ${(L * 100).toFixed(0)}%)`;
     }) as [string, string, string];
 

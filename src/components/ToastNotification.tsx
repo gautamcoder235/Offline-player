@@ -21,7 +21,7 @@ export const ToastNotification: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96 }}
             transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-            className="pointer-events-auto group flex flex-col rounded-xl bg-[#121217]/95 backdrop-blur-2xl border border-white/[0.09] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_16px_40px_rgba(0,0,0,0.75)] max-w-sm overflow-hidden"
+            className="lg-modal pointer-events-auto group flex flex-col max-w-sm overflow-hidden"
           >
             <div className="flex items-center gap-3 pl-3.5 pr-2.5 py-2.5">
               <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-white/[0.08] bg-[#08080B]">

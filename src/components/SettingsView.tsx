@@ -29,6 +29,7 @@ import { useUpdate } from '../context/UpdateContext';
 import { AccentColor, AppSettings } from '../types';
 import { formatBytes } from '../utils/helpers';
 import { audioEngine } from '../services/audioEngine';
+import { LiquidGlassSettingsSection } from './LiquidGlassSettingsSection';
 
 type SettingsTab = 'library' | 'appearance' | 'audio' | 'updates';
 
@@ -180,9 +181,7 @@ export const SettingsView: React.FC = () => {
       .catch(console.warn);
   }, []);
 
-  const cardSurface = isGlass
-    ? 'bg-[#121118]/50 backdrop-blur-xl border-white/[0.08]'
-    : 'bg-[#121118]/90 backdrop-blur-md border-white/[0.06]';
+  const cardSurface = 'lg-card';
 
   const handleSave = async (updated: AppSettings) => {
     try {
@@ -348,7 +347,7 @@ export const SettingsView: React.FC = () => {
 
         {/* Category Navigation Tabs */}
         <div
-          className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06] w-fit"
+          className="lg-segmented flex flex-wrap items-center gap-1.5 p-1 w-fit"
           role="tablist"
           aria-label="Settings categories"
         >
@@ -363,7 +362,7 @@ export const SettingsView: React.FC = () => {
                 onClick={() => setActiveTab(tab.id)}
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   active
-                    ? 'bg-white/[0.1] text-[#F8FAFC] shadow-sm'
+                    ? 'lg-pill-active text-[#F8FAFC]'
                     : 'text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.04]'
                 }`}
               >
@@ -386,7 +385,6 @@ export const SettingsView: React.FC = () => {
                   </div>
                   <div>
                     <h3 className="text-xs font-semibold text-[#F4F2F7]">Music Library Folders</h3>
-                    <p className="text-[11px] text-[#777381]">Directories scanned for offline audio</p>
                   </div>
                 </div>
 
@@ -394,7 +392,7 @@ export const SettingsView: React.FC = () => {
                   type="button"
                   onClick={handleRescan}
                   disabled={isScanning}
-                  className="group h-8 flex items-center gap-1.5 px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-[#F4F2F7] transition-colors disabled:opacity-50 cursor-pointer"
+                  className="lg-pill group h-8 flex items-center gap-1.5 px-3 text-xs font-medium text-[#F4F2F7] disabled:opacity-50 cursor-pointer"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 text-[#AAA6B2] ${
@@ -455,7 +453,7 @@ export const SettingsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleBrowseMusicDir}
-                  className="h-9 flex items-center gap-1.5 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-[#F4F2F7] border border-white/[0.08] text-xs font-medium shrink-0 cursor-pointer"
+                  className="lg-pill h-9 flex items-center gap-1.5 px-3 text-[#F4F2F7] text-xs font-medium shrink-0 cursor-pointer"
                 >
                   <FolderOpen className="w-3.5 h-3.5 text-[#E8C77A]" />
                   <span>Browse</span>
@@ -464,7 +462,7 @@ export const SettingsView: React.FC = () => {
                   type="button"
                   onClick={handleAddDirectory}
                   disabled={!newDirInput.trim()}
-                  className="h-9 flex items-center gap-1 px-3.5 rounded-xl bg-[var(--accent)] hover:opacity-95 disabled:bg-white/[0.04] disabled:text-[#65616F] text-[var(--accent-contrast,#000000)] font-semibold text-xs shrink-0 cursor-pointer"
+                  className="lg-pill-accent h-9 flex items-center gap-1 px-3.5 disabled:opacity-45 text-[var(--accent-contrast,#000000)] font-semibold text-xs shrink-0 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add</span>
@@ -481,7 +479,6 @@ export const SettingsView: React.FC = () => {
                   </div>
                   <div>
                     <h3 className="text-xs font-semibold text-[#F4F2F7]">Download Destination</h3>
-                    <p className="text-[11px] text-[#777381]">Where tracks from the Downloader are saved</p>
                   </div>
                 </div>
 
@@ -489,7 +486,7 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => openInExplorer(settings.download_directory)}
-                    className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-xs text-[#AAA6B2] hover:text-[#F4F2F7] border border-white/[0.08] cursor-pointer"
+                    className="lg-pill h-8 flex items-center gap-1.5 px-2.5 text-xs text-[#CBD5E1] hover:text-[#F4F2F7] cursor-pointer"
                   >
                     <FolderOpen className="w-3.5 h-3.5" />
                     <span>Open</span>
@@ -497,7 +494,7 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleResetDownloadDir}
-                    className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-xs text-[#777381] hover:text-[#F4F2F7] border border-white/[0.08] cursor-pointer"
+                    className="lg-pill h-8 flex items-center gap-1.5 px-2.5 text-xs text-[#94A3B8] hover:text-[#F4F2F7] cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Reset</span>
@@ -517,12 +514,12 @@ export const SettingsView: React.FC = () => {
                     }
                   }}
                   placeholder="Enter download folder path..."
-                  className="flex-1 h-9 px-3 rounded-xl bg-[#07060A]/80 border border-white/[0.08] focus:border-[var(--accent)]/50 text-xs font-mono text-[#F4F2F7] placeholder-[#65616F] focus:outline-none"
+                  className="lg-input flex-1 h-9 px-3 focus:border-[var(--accent)]/50 text-xs font-mono text-[#F4F2F7] placeholder-[#65616F] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={handleBrowseDownloadDir}
-                  className="h-9 flex items-center gap-1.5 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-[#F4F2F7] border border-white/[0.08] text-xs font-medium shrink-0 cursor-pointer"
+                  className="lg-pill h-9 flex items-center gap-1.5 px-3 text-[#F4F2F7] text-xs font-medium shrink-0 cursor-pointer"
                 >
                   <FolderOpen className="w-3.5 h-3.5 text-[#E8C77A]" />
                   <span>Browse</span>
@@ -531,7 +528,7 @@ export const SettingsView: React.FC = () => {
                   type="button"
                   onClick={handleSaveDownloadDir}
                   disabled={!downloadDirInput.trim() || downloadDirInput === settings.download_directory}
-                  className="h-9 px-3.5 rounded-xl bg-[var(--accent)] hover:opacity-95 disabled:bg-white/[0.04] disabled:text-[#65616F] text-[var(--accent-contrast,#000000)] font-semibold text-xs shrink-0 cursor-pointer"
+                  className="lg-pill-accent h-9 px-3.5 disabled:opacity-45 text-[var(--accent-contrast,#000000)] font-semibold text-xs shrink-0 cursor-pointer"
                 >
                   Save
                 </button>
@@ -542,21 +539,21 @@ export const SettingsView: React.FC = () => {
 
         {/* TAB 2: APPEARANCE */}
         {activeTab === 'appearance' && (
-          <div className={`p-5 rounded-2xl border space-y-5 shadow-sm ${cardSurface}`}>
+          <div className="space-y-4">
+            <div className={`p-5 rounded-2xl border space-y-5 shadow-sm ${cardSurface}`}>
             <div className="space-y-3">
               <div>
                 <h3 className="text-xs font-semibold text-[#F4F2F7]">Panel Material</h3>
-                <p className="text-[11px] text-[#777381]">Choose solid dark panels or translucent adaptive glass</p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => setThemeAppearance('default')}
-                  className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                  className={`p-3.5 text-left cursor-pointer flex items-center justify-between gap-3 ${
                     !isGlass
-                      ? 'bg-[var(--accent-muted)] border-[var(--accent)]/50'
-                      : 'bg-[#141419] border-white/[0.06] hover:border-white/[0.12]'
+                      ? 'lg-pill-active'
+                      : 'lg-pill'
                   }`}
                 >
                   <div className="flex items-center gap-3">
@@ -584,10 +581,10 @@ export const SettingsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setThemeAppearance('aura_glass')}
-                  className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                  className={`p-3.5 text-left cursor-pointer flex items-center justify-between gap-3 ${
                     isGlass
-                      ? 'bg-[var(--accent-muted)] border-[var(--accent)]/50'
-                      : 'bg-[#141419] border-white/[0.06] hover:border-white/[0.12]'
+                      ? 'lg-pill-active'
+                      : 'lg-pill'
                   }`}
                 >
                   <div className="flex items-center gap-3">
@@ -617,7 +614,6 @@ export const SettingsView: React.FC = () => {
             <div className="pt-4 border-t border-white/[0.06] space-y-3">
               <div>
                 <h3 className="text-xs font-semibold text-[#F4F2F7]">Accent Palette</h3>
-                <p className="text-[11px] text-[#777381]">Highlight color used across controls and indicators</p>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -628,10 +624,10 @@ export const SettingsView: React.FC = () => {
                       key={pal.id}
                       type="button"
                       onClick={() => setAccentColor(pal.id)}
-                      className={`p-3 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-2.5 ${
+                      className={`p-3 text-left cursor-pointer flex items-center gap-2.5 ${
                         isSelected
-                          ? 'bg-white/[0.08] border-white/[0.22]'
-                          : 'bg-[#141419] border-white/[0.06] hover:border-white/[0.12]'
+                          ? 'lg-pill-active border-white/[0.24]'
+                          : 'lg-pill'
                       }`}
                     >
                       <span
@@ -646,6 +642,9 @@ export const SettingsView: React.FC = () => {
                 })}
               </div>
             </div>
+            </div>
+
+            <LiquidGlassSettingsSection cardSurface={cardSurface} />
           </div>
         )}
 
@@ -727,9 +726,6 @@ export const SettingsView: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-[#777381] truncate">
-                      Pause music automatically when other desktop apps play audio
-                    </p>
                   </div>
                 </div>
 
@@ -747,10 +743,7 @@ export const SettingsView: React.FC = () => {
                   {/* Auto-Pause & Auto-Resume */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="px-3.5 py-3 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between gap-3">
-                      <div>
-                        <div className="text-xs font-medium text-[#F4F2F7]">Auto-Pause</div>
-                        <div className="text-[11px] text-[#777381]">Pause when other audio starts</div>
-                      </div>
+                      <div className="text-xs font-medium text-[#F4F2F7]">Auto-Pause</div>
                       <ToggleSwitch
                         checked={smartPlaybackSettings.auto_pause}
                         onChange={() =>
@@ -764,10 +757,7 @@ export const SettingsView: React.FC = () => {
                     </div>
 
                     <div className="px-3.5 py-3 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between gap-3">
-                      <div>
-                        <div className="text-xs font-medium text-[#F4F2F7]">Auto-Resume</div>
-                        <div className="text-[11px] text-[#777381]">Resume after external audio stops</div>
-                      </div>
+                      <div className="text-xs font-medium text-[#F4F2F7]">Auto-Resume</div>
                       <ToggleSwitch
                         checked={smartPlaybackSettings.auto_resume}
                         onChange={() =>
@@ -871,9 +861,6 @@ export const SettingsView: React.FC = () => {
                       <h4 className="text-xs font-semibold text-[#F4F2F7]">
                         Excluded Audio Sources
                       </h4>
-                      <p className="text-[11px] text-[#777381]">
-                        Excluded programs never pause your music. Click an excluded program to include it again.
-                      </p>
                     </div>
 
                     {/* Quick Presets (Toggle Exclude / Include) */}
@@ -956,9 +943,6 @@ export const SettingsView: React.FC = () => {
                         <h4 className="text-xs font-semibold text-[#F4F2F7]">
                           Desktop Audio Sources
                         </h4>
-                        <p className="text-[11px] text-[#777381]">
-                          Live Windows audio sessions — exclude or re-include any program
-                        </p>
                       </div>
                       <button
                         type="button"
@@ -970,7 +954,7 @@ export const SettingsView: React.FC = () => {
                       </button>
                     </div>
 
-                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto px-1.5 -mx-1.5 py-1">
                       {smartPlaybackStatus?.active_sessions &&
                       smartPlaybackStatus.active_sessions.length > 0 ? (
                         smartPlaybackStatus.active_sessions.map((sess) => {
@@ -1065,9 +1049,6 @@ export const SettingsView: React.FC = () => {
                         v{currentVersion}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[#777381]">
-                      Signed automatic desktop releases via GitHub
-                    </p>
                   </div>
                 </div>
 
@@ -1087,7 +1068,7 @@ export const SettingsView: React.FC = () => {
                       updateStatus === 'downloading' ||
                       updateStatus === 'installing'
                     }
-                    className="h-8 flex items-center gap-1.5 px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-[#F4F2F7] disabled:opacity-50 cursor-pointer"
+                    className="lg-pill h-8 flex items-center gap-1.5 px-3 text-xs font-medium text-[#F4F2F7] disabled:opacity-50 cursor-pointer"
                   >
                     <RefreshCw
                       className={`w-3.5 h-3.5 ${
@@ -1102,14 +1083,14 @@ export const SettingsView: React.FC = () => {
                       <button
                         type="button"
                         onClick={dismissUpdate}
-                        className="h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[#AAA6B2] text-xs border border-white/[0.08] cursor-pointer"
+                        className="lg-pill h-8 px-2.5 text-[#AAA6B2] text-xs cursor-pointer"
                       >
                         Later
                       </button>
                       <button
                         type="button"
                         onClick={() => void downloadAndInstall()}
-                        className="h-8 flex items-center gap-1.5 px-3.5 rounded-lg bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-semibold text-xs cursor-pointer"
+                        className="lg-pill-accent h-8 flex items-center gap-1.5 px-3.5 text-[var(--accent-contrast,#000000)] font-semibold text-xs cursor-pointer"
                       >
                         <ArrowDownCircle className="w-3.5 h-3.5" />
                         <span>Update to v{updateInfo?.version}</span>
@@ -1121,7 +1102,7 @@ export const SettingsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void restartApp()}
-                      className="h-8 flex items-center gap-1.5 px-3.5 rounded-lg bg-[var(--accent)] text-[var(--accent-contrast,#000000)] font-semibold text-xs cursor-pointer"
+                      className="lg-pill-accent h-8 flex items-center gap-1.5 px-3.5 text-[var(--accent-contrast,#000000)] font-semibold text-xs cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>Restart to Apply</span>

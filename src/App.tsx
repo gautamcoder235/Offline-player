@@ -1,4 +1,4 @@
-import React, { Suspense, useState, useMemo, useEffect, useRef } from 'react';
+import React, { Suspense, useCallback, useState, useMemo, useEffect, useRef } from 'react';
 import { AnimatePresence, motion, Variants } from 'framer-motion';
 import { listen } from '@tauri-apps/api/event';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
@@ -117,6 +117,7 @@ const MainApp: React.FC = () => {
     addDroppedTracks,
     currentTrack,
     playingPlaylistId,
+    playRandomTrack,
   } = usePlayer();
   const isGlass = themeAppearance === 'aura_glass';
   const [currentView, setCurrentView] = useState<ViewMode>('songs');
@@ -410,6 +411,69 @@ const MainApp: React.FC = () => {
     return list;
   }, [tracks, topTracks, currentView, likedTrackIds, searchQuery, filterType]);
 
+  // Context-aware candidate pool for the header Random Song button
+  const randomPlayTarget = useMemo(() => {
+    if ((currentView === 'playlists' || currentView === 'playlist_detail') && selectedPlaylistId) {
+      const activePl = playlists.find((p) => p.id === selectedPlaylistId);
+      if (activePl) {
+        const idSet = new Set(activePl.track_ids);
+        return {
+          pool: tracks.filter((t) => idSet.has(t.id)),
+          sourcePlaylistId: activePl.id as string | null,
+          label: activePl.name,
+        };
+      }
+    }
+
+    if (currentView === 'playlists') {
+      const playlistIdSet = new Set<string>();
+      playlists.forEach((p) => p.track_ids.forEach((id) => playlistIdSet.add(id)));
+      const playlistPool = tracks.filter((t) => playlistIdSet.has(t.id));
+      return {
+        pool: playlistPool.length > 0 ? playlistPool : tracks,
+        sourcePlaylistId: null as string | null,
+        label: playlistPool.length > 0 ? 'Playlists' : 'Library',
+      };
+    }
+
+    if (currentView === 'liked') {
+      return {
+        pool: filteredTracks,
+        sourcePlaylistId: 'liked' as string | null,
+        label: 'Liked Songs',
+      };
+    }
+
+    if (currentView === 'top_tracks') {
+      return {
+        pool: filteredTracks,
+        sourcePlaylistId: 'top_tracks' as string | null,
+        label: 'Top Tracks',
+      };
+    }
+
+    const useFiltered = filteredTracks.length > 0;
+    return {
+      pool: useFiltered ? filteredTracks : tracks,
+      sourcePlaylistId:
+        currentView === 'songs' && filterType === 'all' ? ('all' as string | null) : null,
+      label:
+        currentView === 'songs' && filterType === 'all'
+          ? 'All Songs'
+          : filterType === 'albums'
+          ? 'Albums'
+          : filterType === 'artists'
+          ? 'Artists'
+          : 'Library',
+    };
+  }, [currentView, selectedPlaylistId, playlists, tracks, filteredTracks, filterType]);
+
+  const handleHeaderRandomPlay = useCallback(() => {
+    const { pool, sourcePlaylistId } = randomPlayTarget;
+    if (pool.length === 0) return;
+    playRandomTrack(pool, sourcePlaylistId);
+  }, [randomPlayTarget, playRandomTrack]);
+
   const renderMainContent = () => {
     switch (currentView) {
       case 'visualizer':
@@ -503,14 +567,14 @@ const MainApp: React.FC = () => {
 
   if (isMiniPlayer) {
     return (
-      <div className="w-screen h-screen overflow-hidden bg-[#0E0D13]">
+      <div className="w-screen h-screen overflow-hidden bg-transparent">
         <MiniPlayer />
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#08080B] text-[#F8FAFC] relative">
+    <div className="flex flex-col h-screen w-screen overflow-clip bg-[#08080B] text-[#F8FAFC] relative">
       {/* Window-wide Drag and Drop Overlay */}
       {isDraggingOver && (
         <div className="fixed inset-0 z-50 bg-[#08080B]/90 backdrop-blur-md flex flex-col items-center justify-center border-2 border-dashed border-[var(--accent)] pointer-events-none animate-in fade-in duration-150 select-none">
@@ -545,7 +609,7 @@ const MainApp: React.FC = () => {
         {/* Center Main Stage */}
         <main className={`flex-1 flex flex-col overflow-hidden relative min-h-0 transition-colors duration-300 ${
           isGlass
-            ? 'bg-[#0E0E13]/45 backdrop-blur-2xl'
+            ? 'bg-[#0C0C12]/22'
             : 'bg-[#0E0E13]'
         }`}>
           <Header 
@@ -562,8 +626,11 @@ const MainApp: React.FC = () => {
             }} 
             currentView={currentView}
             onViewChange={setCurrentView}
+            onPlayRandom={handleHeaderRandomPlay}
+            randomScopeLabel={randomPlayTarget.label}
+            canPlayRandom={randomPlayTarget.pool.length > 0}
           />
-          <div className="flex-1 overflow-hidden flex flex-col relative">
+          <div className="flex-1 flex flex-col relative min-h-0">
             <AnimatePresence mode="wait" custom={navDirection}>
               <motion.div
                 key={currentView === 'playlist_detail' ? `playlist_detail_${selectedPlaylistId}` : `${currentView}_${filterType}`}
@@ -572,7 +639,7 @@ const MainApp: React.FC = () => {
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="flex-1 overflow-hidden flex flex-col will-change-[transform,opacity]"
+                className="flex-1 flex flex-col min-h-0 will-change-[transform,opacity]"
               >
                 <Suspense fallback={<ViewFallback />}>
                   {renderMainContent()}

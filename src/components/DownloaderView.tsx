@@ -434,7 +434,7 @@ export const DownloaderView: React.FC = () => {
       {/* Top Compact Controls & Input Bar */}
       <div className="px-6 pt-5 pb-3 flex flex-col gap-2.5 shrink-0">
         <form onSubmit={handleStartDownload} className="flex items-center gap-2.5">
-          <div className="relative flex-1 flex items-center bg-[#121118]/80 backdrop-blur-xl rounded-xl border border-white/[0.08] focus-within:border-[var(--accent)]/50 focus-within:ring-2 focus-within:ring-[var(--accent)]/15 transition-all h-[44px] shadow-[0_4px_24px_rgba(0,0,0,0.35)]">
+          <div className="lg-input relative flex-1 flex items-center focus-within:border-[var(--accent)]/50 focus-within:ring-2 focus-within:ring-[var(--accent)]/15 transition-all h-[44px]">
             <Link2 className="w-4 h-4 ml-3.5 text-[#65616F] shrink-0" />
             <input
               type="text"
@@ -486,7 +486,7 @@ export const DownloaderView: React.FC = () => {
             <button
               type="submit"
               disabled={!url.trim()}
-              className="h-[44px] flex items-center gap-2 px-5 rounded-xl bg-[var(--accent)] hover:opacity-95 disabled:bg-[#1A1922] disabled:text-[#65616F] text-[var(--accent-contrast,#000000)] font-semibold text-xs transition-all duration-150 active:scale-95 shrink-0 cursor-pointer shadow-[0_2px_14px_var(--accent-glow)] disabled:shadow-none"
+              className="lg-pill-accent h-[44px] flex items-center gap-2 px-5 disabled:opacity-45 text-[var(--accent-contrast,#000000)] font-semibold text-xs shrink-0 cursor-pointer"
             >
               <Download className="w-4 h-4" />
               <span>Download</span>
@@ -535,7 +535,7 @@ export const DownloaderView: React.FC = () => {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -10, scale: 0.98 }}
               transition={{ duration: 0.22, ease: 'easeOut' }}
-              className="p-3.5 rounded-2xl bg-[#121118]/80 backdrop-blur-xl border border-white/[0.06] space-y-2 shrink-0 shadow-lg"
+              className="p-3.5 rounded-2xl bg-[#121118]/88 border border-white/[0.06] space-y-2 shrink-0 shadow-lg"
             >
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 min-w-0">
@@ -596,7 +596,7 @@ export const DownloaderView: React.FC = () => {
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.2, ease: 'easeOut' }}
-              className="rounded-2xl bg-[#0E0D15]/90 backdrop-blur-2xl border border-white/[0.08] overflow-hidden shrink-0 shadow-2xl"
+              className="rounded-2xl bg-[#0E0D15]/94 border border-white/[0.08] overflow-hidden shrink-0 shadow-2xl"
             >
               <div className="px-4 py-1.5 bg-[#08070D]/90 border-b border-white/[0.04] flex justify-end">
                 <button
@@ -640,7 +640,7 @@ export const DownloaderView: React.FC = () => {
       <div className="flex-1 min-h-0 flex flex-col">
         {/* Navigation Segments Bar */}
         <div className="px-6 pt-1 pb-2 flex items-center justify-between shrink-0">
-          <div className="h-[34px] flex items-center gap-1 bg-[#121118]/80 backdrop-blur-xl p-0.5 rounded-xl border border-white/[0.08] shadow-sm relative">
+          <div className="lg-segmented h-[34px] flex items-center gap-1 p-0.5 relative">
             <button
               onClick={() => setActiveTab('all')}
               className={`relative flex items-center gap-2 h-full px-3 rounded-lg text-xs font-semibold transition-colors duration-150 cursor-pointer ${
@@ -652,7 +652,7 @@ export const DownloaderView: React.FC = () => {
               {activeTab === 'all' && (
                 <motion.div
                   layoutId="downloader-active-tab-indicator"
-                  className="absolute inset-0 bg-white/[0.08] rounded-lg border border-white/[0.08] shadow-[0_2px_8px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.08)] pointer-events-none"
+                  className="lg-pill-active absolute inset-0 pointer-events-none"
                   transition={{ type: 'spring', stiffness: 450, damping: 35 }}
                 />
               )}
