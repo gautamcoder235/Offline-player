@@ -127,15 +127,11 @@ class PlaybackControllerTest {
         assertThat(controller.playbackState.value.repeatMode).isEqualTo(RepeatMode.ONE)
 
         controller.setPlaybackSpeed(1.25f)
-        controller.setPlaybackPitch(0.95f)
-        controller.setSkipSilenceEnabled(true)
+        controller.setAlbumAwareCrossfade(false)
         runCurrent()
         verify { engine.setPlaybackSpeed(1.25f) }
-        verify { engine.setPlaybackPitch(0.95f) }
-        verify { engine.setSkipSilenceEnabled(true) }
         assertThat(controller.playbackState.value.playbackSpeed).isEqualTo(1.25f)
-        assertThat(controller.playbackState.value.playbackPitch).isEqualTo(0.95f)
-        assertThat(controller.playbackState.value.skipSilenceEnabled).isTrue()
+        assertThat(controller.playbackState.value.albumAwareCrossfade).isFalse()
 
         controller.sleepTimerController.dispose()
     }
@@ -200,6 +196,64 @@ class PlaybackControllerTest {
         controller.play()
         runCurrent()
         verify { engine.loadAndPlay("t2", "/music/t2.mp3", -3.0, 42_000L, any()) }
+
+        controller.sleepTimerController.dispose()
+    }
+
+    @Test
+    fun `shouldBypassCrossfadeForNextTrack is true for consecutive same-album tracks without shuffle or user queue`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val engine = mockk<DualDeckAudioEngine>(relaxed = true) {
+            every { snapshot } returns MutableStateFlow(DeckPlaybackSnapshot())
+            every { visualizerFrame } returns MutableStateFlow(VisualizerFrame())
+            every { bassEnergy } returns MutableStateFlow(0f)
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true) {
+            every { playbackPreferences } returns MutableStateFlow(PlaybackPreferences(albumAwareCrossfade = true))
+            every { equalizerState } returns MutableStateFlow(EqualizerState())
+            every { smartPlaybackSettings } returns MutableStateFlow(SmartPlaybackSettings())
+        }
+        val controller = PlaybackController(
+            context = null,
+            engine = engine,
+            queueManager = QueueManager(),
+            settingsRepository = settingsRepo,
+            playHistoryDao = mockk(relaxed = true),
+            likedTracksDao = mockk(relaxed = true) {
+                every { observeLikedTrackIds() } returns MutableStateFlow(emptyList())
+            },
+            smartPlaybackMonitor = mockk(relaxed = true) {
+                every { status } returns MutableStateFlow(SmartPlaybackStatus())
+                every { currentSettings() } returns SmartPlaybackSettings()
+            },
+            audioOutputManager = mockk(relaxed = true) {
+                every { audioDevices } returns MutableStateFlow(emptyList())
+                every { activeDeviceId } returns MutableStateFlow(null)
+            },
+            mainDispatcher = dispatcher,
+            ioDispatcher = dispatcher,
+            startServiceAutomatically = false,
+        )
+        runCurrent()
+
+        val albumA1 = track("a1").copy(album = "Random Access Memories", albumArtist = "Daft Punk")
+        val albumA2 = track("a2").copy(album = "Random Access Memories", albumArtist = "Daft Punk")
+        val albumB1 = track("b1").copy(album = "Cross", albumArtist = "Justice")
+
+        controller.playTrack(albumA1, listOf(albumA1, albumA2, albumB1))
+        runCurrent()
+        assertThat(controller.shouldBypassCrossfadeForNextTrack()).isTrue()
+
+        // Different next album -> crossfade active
+        controller.next()
+        runCurrent()
+        assertThat(controller.shouldBypassCrossfadeForNextTrack()).isFalse()
+
+        // User queue item overrides gapless album flow
+        controller.playTrack(albumA1, listOf(albumA1, albumA2))
+        controller.enqueueNext(listOf(albumB1))
+        runCurrent()
+        assertThat(controller.shouldBypassCrossfadeForNextTrack()).isFalse()
 
         controller.sleepTimerController.dispose()
     }

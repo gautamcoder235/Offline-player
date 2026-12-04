@@ -22,12 +22,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -65,6 +65,9 @@ import com.coda.player.core.model.Track
 import com.coda.player.core.ui.components.AnimatedEqualizerBars
 import com.coda.player.core.ui.theme.CodaPalette
 import com.coda.player.core.ui.theme.LocalCodaColors
+import com.coda.player.core.ui.theme.codaGlassCardColor
+import com.coda.player.core.ui.theme.codaLiquidGlassSurface
+import com.coda.player.core.ui.theme.codaSheetContainerColor
 import com.coda.player.viewmodel.PlayerViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,12 +80,13 @@ fun QueueDrawer(
     if (!isOpen) return
     val queueState by viewModel.queueState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val colors = LocalCodaColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CodaMinimalSheetBg,
+        containerColor = codaSheetContainerColor(colors),
         contentColor = CodaMinimalTextPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
@@ -172,9 +176,10 @@ fun QueueDrawerContent(
                 if (userQueue.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(CodaMinimalCardBg)
-                            .border(0.5.dp, CodaMinimalHairline, CircleShape)
+                            .codaLiquidGlassSurface(
+                                shape = CircleShape,
+                                enableRefraction = false,
+                            )
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Text(
@@ -194,9 +199,11 @@ fun QueueDrawerContent(
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minHeight = 36.dp)
-                            .clip(CircleShape)
-                            .background(CodaMinimalCardBg)
-                            .border(0.5.dp, CodaMinimalHairline, CircleShape)
+                            .codaLiquidGlassSurface(
+                                shape = CircleShape,
+                                elevated = true,
+                                enableRefraction = false,
+                            )
                             .clickable(onClick = onClearQueue)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center,
@@ -236,9 +243,11 @@ fun QueueDrawerContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(CodaMinimalCardBg)
-                        .border(0.5.dp, CodaMinimalHairline, RoundedCornerShape(14.dp))
+                        .codaLiquidGlassSurface(
+                            shape = RoundedCornerShape(14.dp),
+                            elevated = true,
+                            tintColor = accentColor,
+                        )
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -332,11 +341,11 @@ fun QueueDrawerContent(
                             }
                             .clip(RoundedCornerShape(12.dp))
                             .background(
-                                if (isDragging) CodaMinimalElevatedBg else CodaMinimalCardBg,
+                                if (isDragging) codaGlassCardColor(colors, elevated = true) else codaGlassCardColor(colors),
                             )
                             .border(
                                 0.5.dp,
-                                if (isDragging) accentColor.copy(alpha = 0.45f) else CodaMinimalHairline,
+                                if (isDragging) accentColor.copy(alpha = 0.45f) else colors.borderSubtle,
                                 RoundedCornerShape(12.dp),
                             )
                             .clickable { onPlayQueueTrack(idx) }
@@ -542,7 +551,7 @@ fun QueueDrawerContent(
                             modifier = Modifier.size(40.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.PlaylistAdd,
+                                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
                                 contentDescription = "Add to queue",
                                 tint = CodaMinimalTextSecondary,
                                 modifier = Modifier.size(19.dp),

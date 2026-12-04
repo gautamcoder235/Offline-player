@@ -335,29 +335,19 @@ class PlaybackController(
         }
     }
 
+    fun setAlbumAwareCrossfade(enabled: Boolean) {
+        _playbackState.value = _playbackState.value.copy(albumAwareCrossfade = enabled)
+        scope.launch(ioDispatcher) {
+            settingsRepository.updatePlaybackPreferences { it.copy(albumAwareCrossfade = enabled) }
+        }
+    }
+
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.25f, 3.0f)
         engine.setPlaybackSpeed(clamped)
         _playbackState.value = _playbackState.value.copy(playbackSpeed = clamped)
         scope.launch(ioDispatcher) {
             settingsRepository.updatePlaybackPreferences { it.copy(playbackSpeed = clamped) }
-        }
-    }
-
-    fun setPlaybackPitch(pitch: Float) {
-        val clamped = pitch.coerceIn(0.5f, 2.0f)
-        engine.setPlaybackPitch(clamped)
-        _playbackState.value = _playbackState.value.copy(playbackPitch = clamped)
-        scope.launch(ioDispatcher) {
-            settingsRepository.updatePlaybackPreferences { it.copy(playbackPitch = clamped) }
-        }
-    }
-
-    fun setSkipSilenceEnabled(enabled: Boolean) {
-        engine.setSkipSilenceEnabled(enabled)
-        _playbackState.value = _playbackState.value.copy(skipSilenceEnabled = enabled)
-        scope.launch(ioDispatcher) {
-            settingsRepository.updatePlaybackPreferences { it.copy(skipSilenceEnabled = enabled) }
         }
     }
 
@@ -632,9 +622,12 @@ class PlaybackController(
             }
         }
         engine.onCrossfadeNeeded = {
-            if (queueState.value.repeatMode != RepeatMode.ONE) {
+            if (queueState.value.repeatMode != RepeatMode.ONE && !shouldBypassCrossfadeForNextTrack()) {
                 advanceToNext(isAutoAdvance = true, isCrossfade = true)
             }
+        }
+        engine.shouldBypassCrossfadeForNextTrack = {
+            shouldBypassCrossfadeForNextTrack()
         }
         engine.onError = { message ->
             _playbackState.value = _playbackState.value.copy(
@@ -702,8 +695,6 @@ class PlaybackController(
                 engine.setMuted(prefs.isMuted)
                 engine.setCrossfadeSeconds(prefs.crossfadeSeconds)
                 engine.setPlaybackSpeed(prefs.playbackSpeed)
-                engine.setPlaybackPitch(prefs.playbackPitch)
-                engine.setSkipSilenceEnabled(prefs.skipSilenceEnabled)
                 queueManager.setInitialPreferences(prefs.isShuffle, prefs.repeatMode)
                 if (prefs.selectedOutputDeviceId != audioOutputManager.activeDeviceId.value) {
                     val info = audioOutputManager.selectDevice(prefs.selectedOutputDeviceId)
@@ -715,9 +706,8 @@ class PlaybackController(
                     isShuffle = prefs.isShuffle,
                     repeatMode = prefs.repeatMode,
                     crossfadeSeconds = prefs.crossfadeSeconds,
+                    albumAwareCrossfade = prefs.albumAwareCrossfade,
                     playbackSpeed = prefs.playbackSpeed,
-                    playbackPitch = prefs.playbackPitch,
-                    skipSilenceEnabled = prefs.skipSilenceEnabled,
                     activeAudioOutputId = audioOutputManager.activeDeviceId.value,
                 )
             }
@@ -879,8 +869,37 @@ class PlaybackController(
         }
     }
 
+    internal fun shouldBypassCrossfadeForNextTrack(): Boolean {
+        if (!_playbackState.value.albumAwareCrossfade) return false
+        val qState = queueManager.queueState.value
+        if (qState.isShuffle || qState.userQueue.isNotEmpty()) return false
+        if (qState.repeatMode == RepeatMode.ONE) return false
+        val cur = _playbackState.value.currentTrack ?: return false
+        val next = queueManager.peekNextTrack() ?: return false
+        return areSameAlbumTracks(cur, next)
+    }
+
     companion object {
         private const val REPLAY_WINDOW_MS = 15L * 60L * 1000L
+        private val GENERIC_ALBUM_NAMES = setOf(
+            "unknown album",
+            "online music",
+            "singles & unsorted",
+        )
+
+        internal fun areSameAlbumTracks(first: Track, second: Track): Boolean {
+            val a1 = first.album.trim()
+            val a2 = second.album.trim()
+            if (a1.isEmpty() || a2.isEmpty()) return false
+            if (a1.lowercase() in GENERIC_ALBUM_NAMES) return false
+            if (!a1.equals(a2, ignoreCase = true)) return false
+            val aa1 = first.albumArtist?.trim().orEmpty()
+            val aa2 = second.albumArtist?.trim().orEmpty()
+            if (aa1.isNotEmpty() && aa2.isNotEmpty() && !aa1.equals(aa2, ignoreCase = true)) {
+                return false
+            }
+            return true
+        }
 
         internal fun Track.resolvePlaybackUri(): String {
             return when {

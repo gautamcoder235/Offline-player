@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MicNone
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Speed
@@ -42,8 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -73,6 +70,8 @@ import com.coda.player.core.online.LrcParser
 import com.coda.player.core.ui.components.TrackArtPlaceholder
 import com.coda.player.core.ui.theme.CodaPalette
 import com.coda.player.core.ui.theme.LocalCodaColors
+import com.coda.player.core.ui.theme.codaLiquidGlassSurface
+import com.coda.player.core.ui.theme.codaSheetContainerColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -105,12 +104,8 @@ internal fun formatPlaybackSpeedLabel(speed: Float): String {
 @Composable
 internal fun PlaybackTuningControls(
     playbackSpeed: Float,
-    skipSilenceEnabled: Boolean,
     onPlaybackSpeedChange: (Float) -> Unit,
-    onSkipSilenceChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    playbackPitch: Float? = null,
-    onPlaybackPitchChange: ((Float) -> Unit)? = null,
 ) {
     val colors = LocalCodaColors.current
     Column(
@@ -173,16 +168,23 @@ internal fun PlaybackTuningControls(
             ) {
                 PLAYBACK_SPEED_PRESETS.forEach { preset ->
                     val selected = abs(playbackSpeed - preset) < 0.03f
-                    Box(
-                        modifier = Modifier
+                    val chipModifier = if (selected) {
+                        Modifier
                             .defaultMinSize(minHeight = 36.dp)
                             .clip(CircleShape)
-                            .background(if (selected) colors.accent else CodaMinimalCardBg)
-                            .border(
-                                0.5.dp,
-                                if (selected) colors.accent else CodaMinimalHairline,
-                                CircleShape,
+                            .background(colors.accent)
+                            .border(0.5.dp, colors.accent, CircleShape)
+                    } else {
+                        Modifier
+                            .defaultMinSize(minHeight = 36.dp)
+                            .codaLiquidGlassSurface(
+                                shape = CircleShape,
+                                elevated = true,
+                                enableRefraction = false,
                             )
+                    }
+                    Box(
+                        modifier = chipModifier
                             .clickable { onPlaybackSpeedChange(preset) }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center,
@@ -198,97 +200,6 @@ internal fun PlaybackTuningControls(
                     }
                 }
             }
-        }
-
-        if (playbackPitch != null && onPlaybackPitchChange != null) {
-            HorizontalDivider(color = CodaMinimalHairline)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "Playback Pitch",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = CodaMinimalTextPrimary,
-                        )
-                    }
-                    Text(
-                        text = formatPlaybackSpeedLabel(playbackPitch),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = colors.accent,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { onPlaybackPitchChange(1.0f) }
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-
-                Slider(
-                    value = playbackPitch.coerceIn(0.5f, 2.0f),
-                    onValueChange = { raw ->
-                        val snapped = (round(raw * 20f) / 20f).coerceIn(0.5f, 2.0f)
-                        onPlaybackPitchChange(snapped)
-                    },
-                    valueRange = 0.5f..2.0f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = CodaMinimalTextPrimary,
-                        activeTrackColor = colors.accent,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.12f),
-                    ),
-                )
-            }
-        }
-
-        HorizontalDivider(color = CodaMinimalHairline)
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 12.dp),
-            ) {
-                Text(
-                    text = "Skip Silence",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = CodaMinimalTextPrimary,
-                )
-                Text(
-                    text = "Trim silent pauses automatically",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = CodaMinimalTextSecondary,
-                )
-            }
-            Switch(
-                checked = skipSilenceEnabled,
-                onCheckedChange = onSkipSilenceChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.Black,
-                    checkedTrackColor = colors.accent,
-                    uncheckedThumbColor = CodaMinimalTextSecondary,
-                    uncheckedTrackColor = CodaMinimalCardBg,
-                ),
-            )
         }
     }
 }
@@ -311,7 +222,7 @@ internal fun SleepTimerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CodaMinimalSheetBg,
+        containerColor = codaSheetContainerColor(colors),
         contentColor = CodaMinimalTextPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {

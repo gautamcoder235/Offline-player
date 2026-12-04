@@ -340,6 +340,18 @@ class LibraryRepository @Inject constructor(
         }
     }
 
+    /**
+     * Persists fetched or edited [lyrics] for [trackId] into Room and disk cache.
+     */
+    suspend fun updateTrackLyrics(trackId: String, lyrics: String?) = withContext(Dispatchers.IO) {
+        libraryDao.updateLyrics(trackId, lyrics)
+        val updated = libraryDao.getTrackById(trackId)?.toDomain()
+        if (updated != null) {
+            libraryScanner.upsertInDiskCache(updated)
+        }
+        _tracks.value = sortTracks(libraryDao.getAllTracks().map { it.toDomain() })
+    }
+
     private fun scheduleCoverEnrichment(scannedTracks: List<Track>) {
         enrichmentJob?.cancel()
         if (scannedTracks.none { it.coverArt.isNullOrBlank() }) return

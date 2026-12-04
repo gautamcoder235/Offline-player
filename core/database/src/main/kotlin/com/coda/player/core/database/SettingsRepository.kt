@@ -47,6 +47,7 @@ class SettingsRepository @Inject constructor(
         val THEME_APPEARANCE = stringPreferencesKey("theme_appearance")
         val ACCENT_PRESET = stringPreferencesKey("accent_preset")
         val REDUCE_EFFECTS = booleanPreferencesKey("reduce_effects")
+        val DYNAMIC_SONG_ACCENT = booleanPreferencesKey("dynamic_song_accent")
         val IS_MUTED = booleanPreferencesKey("is_muted")
         val IS_SHUFFLE = booleanPreferencesKey("is_shuffle")
         val REPEAT_MODE = stringPreferencesKey("repeat_mode")
@@ -54,8 +55,7 @@ class SettingsRepository @Inject constructor(
         val LAST_POSITION_MS = longPreferencesKey("last_position_ms")
         val SELECTED_OUTPUT_DEVICE_ID = stringPreferencesKey("selected_output_device_id")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
-        val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
-        val SKIP_SILENCE_ENABLED = booleanPreferencesKey("skip_silence_enabled")
+        val ALBUM_AWARE_CROSSFADE = booleanPreferencesKey("album_aware_crossfade")
     }
 
     private val safeData: Flow<Preferences> = dataStore.data.catch { exception ->
@@ -77,6 +77,7 @@ class SettingsRepository @Inject constructor(
             volume = (prefs[Keys.APP_VOLUME] ?: 0.8f).coerceIn(0f, 1f),
             equalizerPreset = EqualizerPreset.fromDisplayName(prefs[Keys.EQ_PRESET]),
             crossfadeDurationSec = (prefs[Keys.CROSSFADE_SEC] ?: 0f).coerceIn(0f, 12f),
+            albumAwareCrossfade = prefs[Keys.ALBUM_AWARE_CROSSFADE] ?: true,
         )
     }
 
@@ -107,6 +108,7 @@ class SettingsRepository @Inject constructor(
             appearance = appearance,
             accentPreset = accent,
             reduceEffects = prefs[Keys.REDUCE_EFFECTS] ?: false,
+            dynamicSongAccent = prefs[Keys.DYNAMIC_SONG_ACCENT] ?: false,
         )
     }
 
@@ -120,9 +122,8 @@ class SettingsRepository @Inject constructor(
             isShuffle = prefs[Keys.IS_SHUFFLE] ?: false,
             repeatMode = repeatMode,
             crossfadeSeconds = (prefs[Keys.CROSSFADE_SEC] ?: 0f).coerceIn(0f, 12f),
+            albumAwareCrossfade = prefs[Keys.ALBUM_AWARE_CROSSFADE] ?: true,
             playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.25f, 3.0f),
-            playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f),
-            skipSilenceEnabled = prefs[Keys.SKIP_SILENCE_ENABLED] ?: false,
             lastTrackId = prefs[Keys.LAST_TRACK_ID],
             lastPositionMs = prefs[Keys.LAST_POSITION_MS] ?: 0L,
             selectedOutputDeviceId = prefs[Keys.SELECTED_OUTPUT_DEVICE_ID],
@@ -140,6 +141,7 @@ class SettingsRepository @Inject constructor(
                 volume = prefs[Keys.APP_VOLUME] ?: 0.8f,
                 equalizerPreset = EqualizerPreset.fromDisplayName(prefs[Keys.EQ_PRESET]),
                 crossfadeDurationSec = prefs[Keys.CROSSFADE_SEC] ?: 0f,
+                albumAwareCrossfade = prefs[Keys.ALBUM_AWARE_CROSSFADE] ?: true,
             )
             val updated = transform(current)
             prefs[Keys.MUSIC_DIRECTORIES_JSON] = json.encodeToString(updated.musicDirectories.distinct())
@@ -147,6 +149,7 @@ class SettingsRepository @Inject constructor(
             prefs[Keys.APP_VOLUME] = updated.volume.coerceIn(0f, 1f)
             prefs[Keys.EQ_PRESET] = updated.equalizerPreset.name
             prefs[Keys.CROSSFADE_SEC] = updated.crossfadeDurationSec.coerceIn(0f, 12f)
+            prefs[Keys.ALBUM_AWARE_CROSSFADE] = updated.albumAwareCrossfade
         }
     }
 
@@ -232,11 +235,13 @@ class SettingsRepository @Inject constructor(
                 appearance = appearance,
                 accentPreset = accent,
                 reduceEffects = prefs[Keys.REDUCE_EFFECTS] ?: false,
+                dynamicSongAccent = prefs[Keys.DYNAMIC_SONG_ACCENT] ?: false,
             )
             val next = transform(current)
             prefs[Keys.THEME_APPEARANCE] = next.appearance.name
             prefs[Keys.ACCENT_PRESET] = next.accentPreset.name
             prefs[Keys.REDUCE_EFFECTS] = next.reduceEffects
+            prefs[Keys.DYNAMIC_SONG_ACCENT] = next.dynamicSongAccent
         }
     }
 
@@ -251,9 +256,8 @@ class SettingsRepository @Inject constructor(
                 isShuffle = prefs[Keys.IS_SHUFFLE] ?: false,
                 repeatMode = repeatMode,
                 crossfadeSeconds = prefs[Keys.CROSSFADE_SEC] ?: 0f,
+                albumAwareCrossfade = prefs[Keys.ALBUM_AWARE_CROSSFADE] ?: true,
                 playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.25f, 3.0f),
-                playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f),
-                skipSilenceEnabled = prefs[Keys.SKIP_SILENCE_ENABLED] ?: false,
                 lastTrackId = prefs[Keys.LAST_TRACK_ID],
                 lastPositionMs = prefs[Keys.LAST_POSITION_MS] ?: 0L,
                 selectedOutputDeviceId = prefs[Keys.SELECTED_OUTPUT_DEVICE_ID],
@@ -264,9 +268,8 @@ class SettingsRepository @Inject constructor(
             prefs[Keys.IS_SHUFFLE] = next.isShuffle
             prefs[Keys.REPEAT_MODE] = next.repeatMode.name
             prefs[Keys.CROSSFADE_SEC] = next.crossfadeSeconds.coerceIn(0f, 12f)
+            prefs[Keys.ALBUM_AWARE_CROSSFADE] = next.albumAwareCrossfade
             prefs[Keys.PLAYBACK_SPEED] = next.playbackSpeed.coerceIn(0.25f, 3.0f)
-            prefs[Keys.PLAYBACK_PITCH] = next.playbackPitch.coerceIn(0.5f, 2.0f)
-            prefs[Keys.SKIP_SILENCE_ENABLED] = next.skipSilenceEnabled
             val lastTrackId = next.lastTrackId
             if (lastTrackId != null) {
                 prefs[Keys.LAST_TRACK_ID] = lastTrackId

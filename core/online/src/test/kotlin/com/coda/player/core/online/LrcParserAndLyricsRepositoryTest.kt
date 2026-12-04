@@ -156,4 +156,32 @@ class LrcParserAndLyricsRepositoryTest {
         assertThat(saved.lines.single().text).isEqualTo("Edited lyric")
         assertThat(lrcFile.readText()).isEqualTo("[00:09.00]Edited lyric")
     }
+
+    @Test
+    fun lrcParserOffsetHelpers_and_searchLrcLib_workAsExpected() = runTest {
+        val base = "[00:10.00]First line"
+        val shifted = LrcParser.applyOffsetDelta(base, 500)
+        assertThat(LrcParser.extractOffsetMs(shifted)).isEqualTo(500)
+        assertThat(shifted).startsWith("[offset:500]")
+
+        val shiftedAgain = LrcParser.applyOffsetDelta(shifted, -500)
+        assertThat(LrcParser.extractOffsetMs(shiftedAgain)).isEqualTo(0)
+        assertThat(shiftedAgain).doesNotContain("[offset:")
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = LyricsRepository(
+            context,
+            fakeOkHttpClient { req ->
+                assertThat(req.url.toString()).contains("lrclib.net/api/search")
+                textResponse(
+                    req,
+                    body = """[{"id":42,"trackName":"Echoes","artistName":"Artist","albumName":"Album","duration":180.0,"syncedLyrics":"[00:01.00]Hello"}]""",
+                )
+            },
+        )
+        val results = repo.searchLrcLib("Echoes", "Artist").getOrThrow()
+        assertThat(results).hasSize(1)
+        assertThat(results.single().isSynced).isTrue()
+        assertThat(results.single().bestLyrics).isEqualTo("[00:01.00]Hello")
+    }
 }

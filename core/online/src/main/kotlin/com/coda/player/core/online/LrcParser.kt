@@ -116,6 +116,45 @@ object LrcParser {
     }
 
     /**
+     * Parses `[offset:ms]` from [lrcText], returning 0 if absent.
+     */
+    fun extractOffsetMs(lrcText: String): Int {
+        val match = OFFSET_REGEX.find(lrcText) ?: return 0
+        return match.groupValues.getOrNull(1)?.toIntOrNull() ?: 0
+    }
+
+    /**
+     * Shifts `[offset:ms]` in [lrcText] by [deltaMs] milliseconds.
+     */
+    fun applyOffsetDelta(lrcText: String, deltaMs: Int): String {
+        val next = (extractOffsetMs(lrcText) + deltaMs).coerceIn(-60_000, 60_000)
+        return setOffsetMs(lrcText, next)
+    }
+
+    /**
+     * Sets or removes `[offset:ms]` in [lrcText] while preserving all lyric lines.
+     */
+    fun setOffsetMs(lrcText: String, offsetMs: Int): String {
+        if (lrcText.isBlank()) return lrcText
+        val clamped = offsetMs.coerceIn(-60_000, 60_000)
+        val lines = lrcText.split(Regex("""\r?\n""")).toMutableList()
+        val existingIdx = lines.indexOfFirst { OFFSET_REGEX.containsMatchIn(it.trim()) }
+        if (clamped == 0) {
+            if (existingIdx >= 0) {
+                lines.removeAt(existingIdx)
+            }
+        } else {
+            val tag = "[offset:$clamped]"
+            if (existingIdx >= 0) {
+                lines[existingIdx] = OFFSET_REGEX.replace(lines[existingIdx], tag)
+            } else {
+                lines.add(0, tag)
+            }
+        }
+        return lines.joinToString("\n")
+    }
+
+    /**
      * Binary search for the active lyric line index at [currentTimeSec] with [leadSec] lookahead.
      */
     fun findActiveLyricIndex(

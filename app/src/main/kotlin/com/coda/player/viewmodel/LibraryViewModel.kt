@@ -15,6 +15,8 @@ import com.coda.player.core.library.AlbumUtils
 import com.coda.player.core.library.ArtistUtils
 import com.coda.player.core.library.DeleteFilesResult
 import com.coda.player.core.library.LibraryRepository
+import com.coda.player.core.library.ListeningInsights
+import com.coda.player.core.library.ListeningInsightsEngine
 import com.coda.player.core.library.LyricsSearchEngine
 import com.coda.player.core.library.PlaylistRepository
 import com.coda.player.core.library.TagWritePermissionRequiredException
@@ -228,6 +230,24 @@ class LibraryViewModel @Inject constructor(
             events = events,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, UserTasteProfile())
+
+    val listeningInsights: StateFlow<ListeningInsights> = combine(
+        tracks,
+        likedIds,
+        playHistoryDao.observePlayHistory(),
+    ) { allTracks, liked, historyEntities ->
+        val trackDurations = allTracks.associate { it.id to it.durationSec }
+        val events = historyEntities.map { entity ->
+            entity.toDomain().copy(
+                trackDurationSec = trackDurations[entity.trackId] ?: 0.0,
+            )
+        }
+        ListeningInsightsEngine.compute(
+            tracks = allTracks,
+            events = events,
+            likedTrackIds = liked,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ListeningInsights())
 
     private var locateFlashJob: Job? = null
 

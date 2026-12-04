@@ -35,6 +35,7 @@ import com.coda.player.core.model.UpdateStatus
 import com.coda.player.core.online.AppUpdateRepository
 import com.coda.player.core.online.DownloadCompletionEvent
 import com.coda.player.core.online.DownloaderRepository
+import com.coda.player.core.online.LyricsRepository
 import com.coda.player.core.online.OnlineSearchRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -61,6 +62,13 @@ data class DiscoveryChip(
     val query: String,
 )
 
+data class BatchMetadataState(
+    val isFetchingArtwork: Boolean = false,
+    val isFetchingLyrics: Boolean = false,
+    val progressText: String? = null,
+    val lastSummary: String? = null,
+)
+
 /**
  * ViewModel backing Online Search, In-App Downloader, and Settings screens.
  */
@@ -79,6 +87,7 @@ class OnlineAndSettingsViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     autoLoadInitialChip: Boolean = true,
     playHistoryDao: PlayHistoryDao? = null,
+    private val lyricsRepository: LyricsRepository? = null,
 ) : ViewModel() {
 
     @Inject
@@ -93,6 +102,7 @@ class OnlineAndSettingsViewModel(
         audioOutputManager: AudioOutputManager,
         playbackController: PlaybackController,
         playHistoryDao: PlayHistoryDao,
+        lyricsRepository: LyricsRepository,
     ) : this(
         onlineSearchRepository = onlineSearchRepository,
         downloaderRepository = downloaderRepository,
@@ -106,6 +116,7 @@ class OnlineAndSettingsViewModel(
         ioDispatcher = Dispatchers.IO,
         autoLoadInitialChip = true,
         playHistoryDao = playHistoryDao,
+        lyricsRepository = lyricsRepository,
     )
 
     // ── Online Search State ──────────────────────────────────────────────────────
@@ -183,8 +194,10 @@ class OnlineAndSettingsViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, SmartPlaybackSettings())
 
     val themeConfig: StateFlow<ThemeConfig> = settingsRepository.themeConfig
-        .map { ThemeConfig() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeConfig())
+
+    private val _batchMetadataState = MutableStateFlow(BatchMetadataState())
+    val batchMetadataState: StateFlow<BatchMetadataState> = _batchMetadataState.asStateFlow()
 
     val audioDevices: StateFlow<List<AudioOutputDevice>> = audioOutputManager.audioDevices
     val smartPlaybackStatus: StateFlow<SmartPlaybackStatus> = smartPlaybackMonitor.status
@@ -627,21 +640,85 @@ class OnlineAndSettingsViewModel(
         }
     }
 
+    fun setDynamicSongAccent(enabled: Boolean) {
+        viewModelScope.launch(ioDispatcher) {
+            settingsRepository.updateThemeConfig { it.copy(dynamicSongAccent = enabled) }
+        }
+    }
+
     fun setCrossfadeSeconds(seconds: Float) {
         val snapped = (round(seconds * 2f) / 2f).coerceIn(0f, 12f)
         playbackController.setCrossfadeSeconds(snapped)
+    }
+
+    fun setAlbumAwareCrossfade(enabled: Boolean) {
+        playbackController.setAlbumAwareCrossfade(enabled)
     }
 
     fun setPlaybackSpeed(speed: Float) {
         playbackController.setPlaybackSpeed(speed)
     }
 
-    fun setPlaybackPitch(pitch: Float) {
-        playbackController.setPlaybackPitch(pitch)
+    fun fetchMissingArtwork() {
+        val cur = _batchMetadataState.value
+        if (cur.isFetchingArtwork || cur.isFetchingLyrics) return
+        viewModelScope.launch(ioDispatcher) {
+            val missingCount = libraryTracks.value.count { it.coverArt.isNullOrBlank() }
+            if (missingCount == 0) {
+                _batchMetadataState.value = BatchMetadataState(lastSummary = "All tracks already have artwork")
+                return@launch
+            }
+            _batchMetadataState.value = BatchMetadataState(
+                isFetchingArtwork = true,
+                progressText = "Checking $missingCount tracks for cover art...",
+            )
+            val resolved = runCatching { libraryRepository.enrichMissingCovers() }.getOrDefault(emptyMap())
+            _batchMetadataState.value = BatchMetadataState(
+                lastSummary = if (resolved.isEmpty()) {
+                    "No new cover art found across $missingCount tracks"
+                } else {
+                    "Fetched cover art for ${resolved.size} track(s)"
+                },
+            )
+        }
     }
 
-    fun setSkipSilenceEnabled(enabled: Boolean) {
-        playbackController.setSkipSilenceEnabled(enabled)
+    fun fetchMissingLyrics() {
+        val repo = lyricsRepository ?: return
+        val cur = _batchMetadataState.value
+        if (cur.isFetchingArtwork || cur.isFetchingLyrics) return
+        viewModelScope.launch(ioDispatcher) {
+            val allTracks = libraryTracks.value
+            val missingCount = allTracks.count { !it.isOnline && it.lyrics.isNullOrBlank() }
+            if (missingCount == 0) {
+                _batchMetadataState.value = BatchMetadataState(lastSummary = "All local tracks already have lyrics")
+                return@launch
+            }
+            _batchMetadataState.value = BatchMetadataState(
+                isFetchingLyrics = true,
+                progressText = "Fetching lyrics (0/$missingCount)...",
+            )
+            val fetched = runCatching {
+                repo.batchFetchMissingLyrics(
+                    tracks = allTracks,
+                    onProgress = { completed, total, found ->
+                        _batchMetadataState.value = _batchMetadataState.value.copy(
+                            progressText = if (total > 0) "Fetching lyrics ($completed/$total) • $found found" else null,
+                        )
+                    },
+                    onTrackLyricsFetched = { track, content ->
+                        libraryRepository.updateTrackLyrics(track.id, content)
+                    },
+                )
+            }.getOrDefault(emptyMap())
+            _batchMetadataState.value = BatchMetadataState(
+                lastSummary = if (fetched.isEmpty()) {
+                    "No new lyrics found on LRCLIB"
+                } else {
+                    "Fetched lyrics for ${fetched.size} track(s)"
+                },
+            )
+        }
     }
 
     fun selectAudioOutput(deviceId: String?) {

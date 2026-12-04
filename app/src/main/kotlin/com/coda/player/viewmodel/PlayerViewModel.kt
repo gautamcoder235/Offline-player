@@ -20,6 +20,7 @@ import com.coda.player.core.model.QueueUiState
 import com.coda.player.core.model.SmartPlaybackStatus
 import com.coda.player.core.model.Track
 import com.coda.player.core.model.VisualizerFrame
+import com.coda.player.core.online.LrcParser
 import com.coda.player.core.online.LyricsRepository
 import com.coda.player.core.online.OnlineSearchRepository
 import com.coda.player.core.ui.palette.ArtworkPaletteExtractor
@@ -115,6 +116,15 @@ class PlayerViewModel(
 
     private val _useSynthesizedWordTimings = MutableStateFlow(true)
     val useSynthesizedWordTimings: StateFlow<Boolean> = _useSynthesizedWordTimings.asStateFlow()
+
+    private val _lrcSearchResults = MutableStateFlow<List<LyricsRepository.LrcLibCandidate>>(emptyList())
+    val lrcSearchResults: StateFlow<List<LyricsRepository.LrcLibCandidate>> = _lrcSearchResults.asStateFlow()
+
+    private val _lrcSearching = MutableStateFlow(false)
+    val lrcSearching: StateFlow<Boolean> = _lrcSearching.asStateFlow()
+
+    private val _lrcSearchError = MutableStateFlow<String?>(null)
+    val lrcSearchError: StateFlow<String?> = _lrcSearchError.asStateFlow()
 
     private val _artworkPalette = MutableStateFlow(ArtworkPaletteExtractor.DEFAULT_PALETTE)
     val artworkPalette: StateFlow<ExtractedArtworkPalette> = _artworkPalette.asStateFlow()
@@ -220,10 +230,6 @@ class PlayerViewModel(
     fun cycleRepeat() = playbackController.cycleRepeat()
 
     fun setPlaybackSpeed(speed: Float) = playbackController.setPlaybackSpeed(speed)
-
-    fun setPlaybackPitch(pitch: Float) = playbackController.setPlaybackPitch(pitch)
-
-    fun setSkipSilenceEnabled(enabled: Boolean) = playbackController.setSkipSilenceEnabled(enabled)
 
     fun restoreLastTrackIfNeeded(tracks: List<Track>) =
         playbackController.restoreLastTrackIfNeeded(tracks)
@@ -408,9 +414,58 @@ class PlayerViewModel(
                     lastLyricsTrackId = track.id
                     _lyricsDocument.value = doc
                 }
+                if (!track.isOnline) {
+                    runCatching { libraryRepository.updateTrackLyrics(track.id, rawLrc) }
+                }
                 playbackController.updateTrackMetadata(track.copy(lyrics = rawLrc))
             }
         }
+    }
+
+    fun searchLyricsCandidates(query: String, artistName: String? = null) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            _lrcSearchResults.value = emptyList()
+            _lrcSearchError.value = null
+            return
+        }
+        viewModelScope.launch(ioDispatcher) {
+            _lrcSearching.value = true
+            _lrcSearchError.value = null
+            lyricsRepository.searchLrcLib(trimmed, artistName)
+                .onSuccess { list ->
+                    _lrcSearchResults.value = list
+                }
+                .onFailure { err ->
+                    _lrcSearchResults.value = emptyList()
+                    _lrcSearchError.value = err.message ?: "Failed to search LRCLIB"
+                }
+            _lrcSearching.value = false
+        }
+    }
+
+    fun clearLyricsSearch() {
+        _lrcSearchResults.value = emptyList()
+        _lrcSearchError.value = null
+        _lrcSearching.value = false
+    }
+
+    fun applyLyricsCandidate(track: Track, candidate: LyricsRepository.LrcLibCandidate) {
+        val raw = candidate.bestLyrics
+        if (raw.isBlank()) return
+        saveLrc(track, raw)
+    }
+
+    fun adjustLyricsOffset(track: Track, deltaMs: Int) {
+        val currentRaw = _lyricsDocument.value?.rawText ?: track.lyrics ?: return
+        val updatedRaw = LrcParser.applyOffsetDelta(currentRaw, deltaMs)
+        saveLrc(track, updatedRaw)
+    }
+
+    fun resetLyricsOffset(track: Track) {
+        val currentRaw = _lyricsDocument.value?.rawText ?: track.lyrics ?: return
+        val updatedRaw = LrcParser.setOffsetMs(currentRaw, 0)
+        saveLrc(track, updatedRaw)
     }
 
     companion object {

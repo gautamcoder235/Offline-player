@@ -12,6 +12,7 @@ data class AppSettings(
     val volume: Float = 0.8f,
     val equalizerPreset: EqualizerPreset = EqualizerPreset.FLAT,
     val crossfadeDurationSec: Float = 0f,
+    val albumAwareCrossfade: Boolean = true,
 )
 
 /**

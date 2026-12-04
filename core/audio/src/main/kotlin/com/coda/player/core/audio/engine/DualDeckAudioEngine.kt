@@ -61,8 +61,7 @@ interface DeckPlayer {
     fun stop()
     fun seekTo(positionMs: Long)
     fun setPreferredAudioDevice(deviceInfo: AudioDeviceInfo?)
-    fun setPlaybackParameters(speed: Float, pitch: Float)
-    fun setSkipSilenceEnabled(enabled: Boolean)
+    fun setPlaybackSpeed(speed: Float)
     fun setListener(listener: DeckEventListener?)
     fun release()
 }
@@ -83,7 +82,6 @@ internal class ExoDeckPlayer(
     private var eventListener: DeckEventListener? = null
     override var currentUri: String? = null
     private var playbackParameters: PlaybackParameters = PlaybackParameters(1.0f, 1.0f)
-    private var skipSilenceEnabled: Boolean = false
 
     private val exoPlayer: ExoPlayer by lazy {
         val renderersFactory = object : DefaultRenderersFactory(context) {
@@ -113,7 +111,6 @@ internal class ExoDeckPlayer(
             .apply {
                 volume = 1.0f
                 playbackParameters = this@ExoDeckPlayer.playbackParameters
-                skipSilenceEnabled = this@ExoDeckPlayer.skipSilenceEnabled
                 addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         eventListener?.onPlaybackStateChanged(playbackState)
@@ -189,15 +186,10 @@ internal class ExoDeckPlayer(
         exoPlayer.setPreferredAudioDevice(deviceInfo)
     }
 
-    override fun setPlaybackParameters(speed: Float, pitch: Float) {
-        val params = PlaybackParameters(speed.coerceIn(0.25f, 3.0f), pitch.coerceIn(0.5f, 2.0f))
+    override fun setPlaybackSpeed(speed: Float) {
+        val params = PlaybackParameters(speed.coerceIn(0.25f, 3.0f), 1.0f)
         playbackParameters = params
         exoPlayer.playbackParameters = params
-    }
-
-    override fun setSkipSilenceEnabled(enabled: Boolean) {
-        skipSilenceEnabled = enabled
-        exoPlayer.skipSilenceEnabled = enabled
     }
 
     override fun setListener(listener: DeckEventListener?) {
@@ -271,12 +263,11 @@ open class DualDeckAudioEngine(
     private var currentTrackKey: String? = null
     private var crossfadeSeconds: Float = 0f
     private var playbackSpeed: Float = 1.0f
-    private var playbackPitch: Float = 1.0f
-    private var skipSilenceEnabled: Boolean = false
 
     var onTrackEnded: (() -> Unit)? = null
     var onPreloadNextNeeded: (() -> Unit)? = null
     var onCrossfadeNeeded: (() -> Unit)? = null
+    var shouldBypassCrossfadeForNextTrack: (() -> Boolean)? = null
     var onError: ((String) -> Unit)? = null
     var onAudioBecomingNoisy: (() -> Unit)? = null
 
@@ -359,20 +350,8 @@ open class DualDeckAudioEngine(
 
     fun setPlaybackSpeed(speed: Float) {
         playbackSpeed = speed.coerceIn(0.25f, 3.0f)
-        deckA.setPlaybackParameters(playbackSpeed, playbackPitch)
-        deckB.setPlaybackParameters(playbackSpeed, playbackPitch)
-    }
-
-    fun setPlaybackPitch(pitch: Float) {
-        playbackPitch = pitch.coerceIn(0.5f, 2.0f)
-        deckA.setPlaybackParameters(playbackSpeed, playbackPitch)
-        deckB.setPlaybackParameters(playbackSpeed, playbackPitch)
-    }
-
-    fun setSkipSilenceEnabled(enabled: Boolean) {
-        skipSilenceEnabled = enabled
-        deckA.setSkipSilenceEnabled(enabled)
-        deckB.setSkipSilenceEnabled(enabled)
+        deckA.setPlaybackSpeed(playbackSpeed)
+        deckB.setPlaybackSpeed(playbackSpeed)
     }
 
     fun setPreferredAudioDevice(deviceInfo: AudioDeviceInfo?) {
@@ -693,7 +672,15 @@ open class DualDeckAudioEngine(
         if (!deck.isPlaying || dur <= 0L) return
         val remainingMs = (dur - pos).coerceAtLeast(0L)
 
-        if (crossfadeSeconds <= 0.05f) {
+        val effectiveCrossfadeSec = if (crossfadeSeconds > 0.05f &&
+            shouldBypassCrossfadeForNextTrack?.invoke() != true
+        ) {
+            crossfadeSeconds
+        } else {
+            0f
+        }
+
+        if (effectiveCrossfadeSec <= 0.05f) {
             if (dur > GAPLESS_PRELOAD_WINDOW_MS &&
                 remainingMs <= GAPLESS_PRELOAD_WINDOW_MS &&
                 preloadedTrackKey != key
@@ -702,7 +689,7 @@ open class DualDeckAudioEngine(
                 onPreloadNextNeeded?.invoke()
             }
         } else {
-            val xfadeMs = (crossfadeSeconds * 1000f).toLong()
+            val xfadeMs = (effectiveCrossfadeSec * 1000f).toLong()
             if (dur > MIN_TRACK_DURATION_FOR_CROSSFADE_MS &&
                 remainingMs <= xfadeMs &&
                 crossfadeTriggeredForTrackKey != key

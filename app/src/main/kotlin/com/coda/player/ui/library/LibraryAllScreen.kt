@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
@@ -119,11 +120,13 @@ fun LibraryAllScreen(
     val topTracks by viewModel.topTracks.collectAsStateWithLifecycle()
     val albums by viewModel.albumGroups.collectAsStateWithLifecycle()
     val artists by viewModel.artistGroups.collectAsStateWithLifecycle()
+    val listeningInsights by viewModel.listeningInsights.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val playbackStatus = rememberPlaybackTrackStatus(viewModel)
     val colors = LocalCodaColors.current
 
     var selectedMixId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showInsightsSheet by rememberSaveable { mutableStateOf(false) }
     var contextMenuTrack by remember { mutableStateOf<Track?>(null) }
     var tracksForPlaylistSheet by remember { mutableStateOf<List<Track>>(emptyList()) }
     var tracksToDelete by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -247,6 +250,65 @@ fun LibraryAllScreen(
                         tiles = shortcutTiles,
                         columns = shortcutColumns,
                     )
+                }
+            }
+
+            if (listeningInsights.hasHistory) {
+                item(key = "sound_capsule_banner", contentType = "insights_banner") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        colors.accent.copy(alpha = 0.16f),
+                                        CodaPalette.BgSurfaceElevated,
+                                    ),
+                                ),
+                            )
+                            .border(0.5.dp, colors.accentBorder, RoundedCornerShape(14.dp))
+                            .clickable { showInsightsSheet = true }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.accent.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoGraph,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Sound Capsule",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = CodaPalette.TextPrimary,
+                            )
+                            Text(
+                                text = "${com.coda.player.core.library.AffinityEngine.formatListeningTime(listeningInsights.totalListeningSec)} • ${listeningInsights.currentStreakDays}d streak • ${listeningInsights.peakTimeOfDay}",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                color = CodaPalette.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "Open Sound Capsule",
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
 
@@ -584,6 +646,16 @@ fun LibraryAllScreen(
         onUpdateTracksForPlaylistSheet = { tracksForPlaylistSheet = it },
         tracksToDelete = tracksToDelete,
         onUpdateTracksToDelete = { tracksToDelete = it },
+    )
+
+    ListeningInsightsSheet(
+        isOpen = showInsightsSheet,
+        insights = listeningInsights,
+        onPlayTrack = { track, list ->
+            showInsightsSheet = false
+            viewModel.playTrack(track, list, "sound_capsule")
+        },
+        onDismiss = { showInsightsSheet = false },
     )
 }
 

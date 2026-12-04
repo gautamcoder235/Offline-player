@@ -12,7 +12,6 @@ import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
-import com.coda.player.core.model.ThemeConfig
 import com.coda.player.core.ui.theme.CodaTheme
 import com.coda.player.navigation.CodaShell
 import com.coda.player.navigation.IntentAudioExtractor
@@ -50,9 +49,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val artworkPalette by playerViewModel.artworkPalette.collectAsStateWithLifecycle()
+            val themeConfig by onlineAndSettingsViewModel.themeConfig.collectAsStateWithLifecycle()
 
             CodaTheme(
-                themeConfig = ThemeConfig(),
+                themeConfig = themeConfig,
                 songAccent = artworkPalette.accent,
             ) {
                 CodaShell(

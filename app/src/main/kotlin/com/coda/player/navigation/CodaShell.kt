@@ -117,6 +117,7 @@ import com.coda.player.core.ui.components.CodaToastHost
 import com.coda.player.core.ui.components.rememberCodaToastHostState
 import com.coda.player.core.ui.theme.CodaPalette
 import com.coda.player.core.ui.theme.LocalCodaColors
+import com.coda.player.core.ui.theme.codaLiquidGlassSurface
 import com.coda.player.ui.library.AlbumsScreen
 import com.coda.player.ui.library.ArtistsScreen
 import com.coda.player.ui.library.CreateEditPlaylistDialog
@@ -361,12 +362,13 @@ fun CodaShell(
     }
 
     val hasActiveTrack = playbackState.currentTrack != null
+    val codaColors = LocalCodaColors.current
 
     CompositionLocalProvider(LocalShellHandlesToastsAndConsent provides true) {
         BoxWithConstraints(
             modifier = modifier
                 .fillMaxSize()
-                .background(CodaPalette.BgOled)
+                .background(codaColors.bgOled)
                 .focusRequester(rootFocusRequester)
                 .focusTarget()
                 .onPreviewKeyEvent { keyEvent ->
@@ -1017,9 +1019,12 @@ private fun LibraryHeaderBar(
                 Box(
                     modifier = Modifier
                         .size(38.dp)
-                        .clip(CircleShape)
-                        .background(CodaPalette.BgSurfaceElevated)
-                        .border(0.5.dp, CodaPalette.BorderSubtle, CircleShape)
+                        .codaLiquidGlassSurface(
+                            shape = CircleShape,
+                            elevated = true,
+                            tintColor = colors.accent,
+                            enableRefraction = false,
+                        )
                         .clickable(role = Role.Button, onClick = onCreatePlaylist),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1035,9 +1040,11 @@ private fun LibraryHeaderBar(
             Box(
                 modifier = Modifier
                     .size(38.dp)
-                    .clip(CircleShape)
-                    .background(CodaPalette.BgSurfaceElevated)
-                    .border(0.5.dp, CodaPalette.BorderSubtle, CircleShape)
+                    .codaLiquidGlassSurface(
+                        shape = CircleShape,
+                        elevated = true,
+                        enableRefraction = false,
+                    )
                     .clickable(enabled = !isScanning, role = Role.Button, onClick = onRescanLibrary),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1089,17 +1096,31 @@ private fun LibraryFilterPillBar(
                 label = "pillScale",
             )
 
-            Box(
-                modifier = Modifier
+            val pillShape = RoundedCornerShape(50)
+            val chipModifier = if (selected) {
+                Modifier
                     .scale(pressScale)
                     .defaultMinSize(minHeight = 36.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (selected) colors.accent else CodaPalette.BgSurfaceElevated)
+                    .clip(pillShape)
+                    .background(colors.accent)
                     .border(
-                        width = 0.5.dp,
-                        color = if (selected) Color.Transparent else CodaPalette.BorderSubtle,
-                        shape = RoundedCornerShape(50),
+                        width = if (colors.isAuraGlass) 0.75.dp else 0.5.dp,
+                        color = if (colors.isAuraGlass) Color.White.copy(alpha = 0.28f) else Color.Transparent,
+                        shape = pillShape,
                     )
+            } else {
+                Modifier
+                    .scale(pressScale)
+                    .defaultMinSize(minHeight = 36.dp)
+                    .codaLiquidGlassSurface(
+                        shape = pillShape,
+                        elevated = true,
+                        enableRefraction = false,
+                    )
+            }
+
+            Box(
+                modifier = chipModifier
                     .clickable(
                         interactionSource = interactionSource,
                         indication = null,

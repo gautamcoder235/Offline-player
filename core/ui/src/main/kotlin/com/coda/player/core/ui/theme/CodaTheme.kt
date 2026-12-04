@@ -11,6 +11,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -93,6 +94,9 @@ data class CodaColors(
     val accentPreset: AccentPreset = AccentPreset.EMERALD,
     val reduceEffects: Boolean = false,
 ) {
+    val isAuraGlass: Boolean
+        get() = appearance == ThemeAppearance.AURA_GLASS
+
     val accentGradient: Brush
         get() = Brush.linearGradient(listOf(accentSecondary, accent))
 }
@@ -170,27 +174,64 @@ val CodaTypography = Typography(
 
 @Composable
 fun CodaTheme(
-    @Suppress("UNUSED_PARAMETER")
     themeConfig: ThemeConfig = ThemeConfig(),
     songAccent: Color? = null,
     content: @Composable () -> Unit,
 ) {
-    // Locked to CODA's single minimal OLED dark theme with crisp #1ED760 accent.
-    val accentColor = CodaPalette.Emerald
-    val accentSecondary = CodaPalette.EmeraldDeep
-    val accentHover = CodaPalette.EmeraldHover
+    val presetPrimary = Color(themeConfig.accentPreset.primaryHex)
+    val presetSecondary = Color(themeConfig.accentPreset.secondaryHex)
+    val presetHover = Color(themeConfig.accentPreset.hoverHex)
+
+    val useDynamicAccent = themeConfig.dynamicSongAccent && songAccent != null
+    val accentColor = if (useDynamicAccent) songAccent!! else presetPrimary
+    val accentSecondary = if (useDynamicAccent) {
+        lerp(songAccent!!, Color.Black, 0.20f)
+    } else {
+        presetSecondary
+    }
+    val accentHover = if (useDynamicAccent) {
+        lerp(songAccent!!, Color.White, 0.18f)
+    } else {
+        presetHover
+    }
+
+    val isAuraGlass = themeConfig.appearance == ThemeAppearance.AURA_GLASS
+    val bgOled = if (isAuraGlass) Color(0xFF06070B) else CodaPalette.BgOled
+    val bgSurface = if (isAuraGlass) {
+        if (themeConfig.reduceEffects) Color(0xFF14161F) else Color(0xCC14161F)
+    } else {
+        CodaPalette.BgSurface
+    }
+    val bgSurfaceElevated = if (isAuraGlass) {
+        if (themeConfig.reduceEffects) Color(0xFF1C1F2B) else Color(0xD91E2130)
+    } else {
+        CodaPalette.BgSurfaceElevated
+    }
+    val borderSubtle = if (isAuraGlass) Color(0x1AFFFFFF) else CodaPalette.BorderSubtle
+    val borderGlass = if (isAuraGlass) Color(0x28FFFFFF) else CodaPalette.BorderGlass
+    val borderElevated = if (isAuraGlass) Color(0x33FFFFFF) else CodaPalette.BorderElevated
 
     val codaColors = CodaColors(
+        bgOled = bgOled,
+        bgPrimary = bgOled,
+        bgSidebar = bgOled,
+        bgHeader = bgOled,
+        bgSurface = bgSurface,
+        bgSurfaceElevated = bgSurfaceElevated,
+        borderSubtle = borderSubtle,
+        borderDefault = borderSubtle,
+        borderGlass = borderGlass,
+        borderElevated = borderElevated,
         accent = accentColor,
         accentSecondary = accentSecondary,
         accentHover = accentHover,
-        accentMuted = accentColor.copy(alpha = 0.14f),
-        accentBorder = accentColor.copy(alpha = 0.28f),
-        accentGlow = accentColor.copy(alpha = 0.36f),
+        accentMuted = accentColor.copy(alpha = 0.15f),
+        accentBorder = accentColor.copy(alpha = 0.30f),
+        accentGlow = accentColor.copy(alpha = if (themeConfig.reduceEffects) 0.18f else 0.36f),
         songAccent = songAccent ?: accentColor,
-        appearance = ThemeAppearance.CLASSIC_OBSIDIAN,
-        accentPreset = AccentPreset.EMERALD,
-        reduceEffects = false,
+        appearance = themeConfig.appearance,
+        accentPreset = themeConfig.accentPreset,
+        reduceEffects = themeConfig.reduceEffects,
     )
 
     val materialScheme = darkColorScheme(
@@ -199,14 +240,14 @@ fun CodaTheme(
         secondary = accentSecondary,
         onSecondary = Color.Black,
         tertiary = CodaPalette.Gold,
-        background = CodaPalette.BgOled,
+        background = bgOled,
         onBackground = CodaPalette.TextPrimary,
-        surface = CodaPalette.BgSurface,
+        surface = bgSurface,
         onSurface = CodaPalette.TextPrimary,
-        surfaceVariant = CodaPalette.BgSurfaceElevated,
+        surfaceVariant = bgSurfaceElevated,
         onSurfaceVariant = CodaPalette.TextSecondary,
-        outline = CodaPalette.BorderDefault,
-        outlineVariant = CodaPalette.BorderSubtle,
+        outline = borderSubtle,
+        outlineVariant = borderSubtle,
         error = CodaPalette.Danger,
         onError = Color.White,
     )

@@ -67,6 +67,7 @@ import com.coda.player.core.model.SmartPlaybackStatus
 import com.coda.player.core.model.Track
 import com.coda.player.core.ui.components.AnimatedHeart
 import com.coda.player.core.ui.theme.LocalCodaColors
+import com.coda.player.core.ui.theme.codaLiquidGlassSurface
 import com.coda.player.viewmodel.PlayerViewModel
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -202,9 +203,11 @@ fun PlayerBarContent(
             }
             Row(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(CodaMinimalElevatedBg)
-                    .border(0.5.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                    .codaLiquidGlassSurface(
+                        shape = CircleShape,
+                        elevated = true,
+                        tintColor = accentColor,
+                    )
                     .padding(horizontal = 12.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -305,9 +308,11 @@ fun PlayerBarContent(
                     .graphicsLayer {
                         translationX = swipeOffsetAnim.value
                     }
-                    .clip(pillShape)
-                    .background(CodaMinimalElevatedBg, pillShape)
-                    .border(0.5.dp, Color.White.copy(alpha = 0.08f), pillShape)
+                    .codaLiquidGlassSurface(
+                        shape = pillShape,
+                        elevated = true,
+                        tintColor = colors.songAccent,
+                    )
                     .clickable(onClick = onOpenTheater)
                     .drawBehind {
                         val barHeightPx = 2.dp.toPx()

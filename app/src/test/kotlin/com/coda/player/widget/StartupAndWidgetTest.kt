@@ -127,7 +127,7 @@ class StartupAndWidgetTest {
         verify(exactly = 1) { controller.playFreshRandom(sampleTracks) }
         coVerify(exactly = 1) { widgetUpdater.syncNow() }
 
-        // Cold-start Previous falls back to playing first hydrated track
+        // Cold-start Previous falls back to playing first hydrated track when no saved track exists
         tracksFlow.value = emptyList()
         performWidgetTransportAction(
             context = context,
@@ -139,6 +139,67 @@ class StartupAndWidgetTest {
             mainDispatcher = dispatcher,
         )
         verify(exactly = 1) { controller.playTrack(sampleTracks.first(), sampleTracks) }
+    }
+
+    @Test
+    fun performWidgetTransportAction_coldStartPlayRestoresAndShortcutsWork() = runTest {
+        val context: Context = RuntimeEnvironment.getApplication()
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val tracksFlow = MutableStateFlow<List<Track>>(emptyList())
+        val playbackStateFlow = MutableStateFlow(PlaybackUiState())
+
+        val libraryRepo = mockk<LibraryRepository>(relaxed = true) {
+            every { tracks } returns tracksFlow
+            coEvery { hydrateCache() } coAnswers {
+                tracksFlow.value = sampleTracks
+                sampleTracks
+            }
+        }
+        val controller = mockk<PlaybackController>(relaxed = true) {
+            every { playbackState } returns playbackStateFlow
+            every { playFreshRandom(sampleTracks) } returns sampleTracks.last()
+            every { restoreLastTrackIfNeeded(sampleTracks) } answers {
+                playbackStateFlow.value = PlaybackUiState(currentTrack = sampleTracks.last(), isPlaying = false)
+            }
+        }
+        val widgetUpdater = mockk<CodaWidgetUpdater>(relaxed = true)
+
+        // Cold-start Play restores last track and plays when restoreLastTrackIfNeeded populates currentTrack
+        performWidgetTransportAction(
+            context = context,
+            controller = controller,
+            libraryRepo = libraryRepo,
+            widgetUpdater = widgetUpdater,
+            command = WidgetTransportCommand.PLAY_PAUSE,
+            ioDispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        verify(exactly = 1) { controller.restoreLastTrackIfNeeded(sampleTracks) }
+        verify(exactly = 1) { controller.play() }
+
+        // Toggle Like & Shuffle All shortcuts
+        performWidgetTransportAction(
+            context = context,
+            controller = controller,
+            libraryRepo = libraryRepo,
+            widgetUpdater = widgetUpdater,
+            command = WidgetTransportCommand.TOGGLE_LIKE,
+            ioDispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        verify(exactly = 1) { controller.toggleCurrentTrackLike() }
+
+        performWidgetTransportAction(
+            context = context,
+            controller = controller,
+            libraryRepo = libraryRepo,
+            widgetUpdater = widgetUpdater,
+            command = WidgetTransportCommand.SHUFFLE_ALL,
+            ioDispatcher = dispatcher,
+            mainDispatcher = dispatcher,
+        )
+        verify(exactly = 1) { controller.toggleShuffle() }
+        verify(exactly = 1) { controller.playFreshRandom(sampleTracks) }
     }
 
     @Test

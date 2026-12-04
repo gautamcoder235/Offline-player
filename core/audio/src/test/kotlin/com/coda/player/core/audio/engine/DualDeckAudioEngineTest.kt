@@ -30,8 +30,6 @@ class DualDeckAudioEngineTest {
         var pauseCalls = 0
         var seekTargets = mutableListOf<Long>()
         var lastSpeed = 1.0f
-        var lastPitch = 1.0f
-        var lastSkipSilence = false
         var deferReadyOnPrepare = false
         private var eventListener: DeckEventListener? = null
 
@@ -72,13 +70,8 @@ class DualDeckAudioEngineTest {
 
         override fun setPreferredAudioDevice(deviceInfo: AudioDeviceInfo?) = Unit
 
-        override fun setPlaybackParameters(speed: Float, pitch: Float) {
+        override fun setPlaybackSpeed(speed: Float) {
             lastSpeed = speed
-            lastPitch = pitch
-        }
-
-        override fun setSkipSilenceEnabled(enabled: Boolean) {
-            lastSkipSilence = enabled
         }
 
         override fun setListener(listener: DeckEventListener?) {
@@ -214,7 +207,7 @@ class DualDeckAudioEngineTest {
     }
 
     @Test
-    fun `playback speed, pitch, skipSilence, and ducking update both decks`() = runTest {
+    fun `playback speed and ducking update both decks`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val decks = mutableMapOf<DeckId, FakeDeckPlayer>()
         val engine = DualDeckAudioEngine(
@@ -225,16 +218,40 @@ class DualDeckAudioEngineTest {
         )
 
         engine.setPlaybackSpeed(1.5f)
-        engine.setPlaybackPitch(1.2f)
-        engine.setSkipSilenceEnabled(true)
         engine.setDucking(true)
 
         assertThat(decks[DeckId.A]!!.lastSpeed).isEqualTo(1.5f)
         assertThat(decks[DeckId.B]!!.lastSpeed).isEqualTo(1.5f)
-        assertThat(decks[DeckId.A]!!.lastPitch).isEqualTo(1.2f)
-        assertThat(decks[DeckId.B]!!.lastPitch).isEqualTo(1.2f)
-        assertThat(decks[DeckId.A]!!.lastSkipSilence).isTrue()
-        assertThat(decks[DeckId.B]!!.lastSkipSilence).isTrue()
+
+        engine.release()
+    }
+
+    @Test
+    fun `shouldBypassCrossfadeForNextTrack triggers gapless preload instead of crossfade`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val decks = mutableMapOf<DeckId, FakeDeckPlayer>()
+        val engine = DualDeckAudioEngine(
+            deckFactory = { id, pipeline ->
+                FakeDeckPlayer(pipeline).also { decks[id] = it }
+            },
+            mainDispatcher = dispatcher,
+        )
+
+        var preloadCount = 0
+        var crossfadeCount = 0
+        engine.onPreloadNextNeeded = { preloadCount++ }
+        engine.onCrossfadeNeeded = { crossfadeCount++ }
+        engine.shouldBypassCrossfadeForNextTrack = { true }
+
+        engine.setCrossfadeSeconds(6.0f)
+        engine.loadAndPlay("t1", "file:///t1.mp3", replayGainDb = null)
+        decks[DeckId.A]!!.currentPositionMs = 195_000L
+        decks[DeckId.A]!!.durationMs = 200_000L
+        advanceTimeBy(150L)
+        runCurrent()
+
+        assertThat(preloadCount).isEqualTo(1)
+        assertThat(crossfadeCount).isEqualTo(0)
 
         engine.release()
     }

@@ -28,7 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -36,7 +38,8 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.ImageSearch
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material3.CircularProgressIndicator
@@ -73,16 +76,20 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.coda.player.BuildConfig
+import com.coda.player.core.model.AccentPreset
 import com.coda.player.core.model.AppSettings
 import com.coda.player.core.model.AudioOutputDevice
 import com.coda.player.core.model.AudioSessionInfo
 import com.coda.player.core.model.SmartPlaybackSettings
 import com.coda.player.core.model.SmartPlaybackStatus
+import com.coda.player.core.model.ThemeAppearance
+import com.coda.player.core.model.ThemeConfig
 import com.coda.player.core.model.Track
 import com.coda.player.core.model.UpdateCheckResult
 import com.coda.player.core.model.UpdateStatus
 import com.coda.player.core.ui.theme.CodaPalette
 import com.coda.player.core.ui.theme.LocalCodaColors
+import com.coda.player.viewmodel.BatchMetadataState
 import com.coda.player.viewmodel.OnlineAndSettingsViewModel
 import kotlin.math.abs
 import kotlin.math.round
@@ -102,6 +109,8 @@ fun SettingsScreen(
     val libraryTracks by viewModel.libraryTracks.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanningLibrary.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
+    val batchMetadataState by viewModel.batchMetadataState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val addMusicFolderLauncher = rememberLauncherForActivityResult(
@@ -123,6 +132,8 @@ fun SettingsScreen(
 
     SettingsScreenContent(
         appSettings = appSettings,
+        themeConfig = themeConfig,
+        batchMetadataState = batchMetadataState,
         smartPlaybackSettings = smartSettings,
         audioDevices = audioDevices,
         smartPlaybackStatus = smartStatus,
@@ -130,14 +141,20 @@ fun SettingsScreen(
         libraryTracks = libraryTracks,
         isScanningLibrary = isScanning,
         playbackSpeed = playbackState.playbackSpeed,
-        skipSilenceEnabled = playbackState.skipSilenceEnabled,
+        albumAwareCrossfade = playbackState.albumAwareCrossfade,
         onAddMusicDirectoryClick = { addMusicFolderLauncher.launch(null) },
         onRemoveMusicDirectory = { viewModel.removeMusicDirectoryPath(it) },
         onRescanLibrary = { viewModel.rescanLibrary() },
+        onFetchMissingArtwork = { viewModel.fetchMissingArtwork() },
+        onFetchMissingLyrics = { viewModel.fetchMissingLyrics() },
         onChangeDownloadFolderClick = { downloadFolderLauncher.launch(null) },
+        onThemeAppearanceChange = { viewModel.setThemeAppearance(it) },
+        onAccentPresetChange = { viewModel.setAccentPreset(it) },
+        onDynamicSongAccentChange = { viewModel.setDynamicSongAccent(it) },
+        onReduceEffectsChange = { viewModel.setReduceEffects(it) },
         onCrossfadeChange = { viewModel.setCrossfadeSeconds(it) },
+        onAlbumAwareCrossfadeChange = { viewModel.setAlbumAwareCrossfade(it) },
         onPlaybackSpeedChange = { viewModel.setPlaybackSpeed(it) },
-        onSkipSilenceChange = { viewModel.setSkipSilenceEnabled(it) },
         onSelectAudioOutput = { viewModel.selectAudioOutput(it) },
         onSetSmartPlaybackEnabled = { viewModel.setSmartPlaybackEnabled(it) },
         onUpdateSmartPlaybackSettings = { viewModel.updateSmartPlaybackSettings(it) },
@@ -153,6 +170,8 @@ fun SettingsScreen(
 @Composable
 fun SettingsScreenContent(
     appSettings: AppSettings,
+    themeConfig: ThemeConfig = ThemeConfig(),
+    batchMetadataState: BatchMetadataState = BatchMetadataState(),
     smartPlaybackSettings: SmartPlaybackSettings,
     audioDevices: List<AudioOutputDevice>,
     smartPlaybackStatus: SmartPlaybackStatus,
@@ -160,14 +179,20 @@ fun SettingsScreenContent(
     libraryTracks: List<Track>,
     isScanningLibrary: Boolean,
     playbackSpeed: Float,
-    skipSilenceEnabled: Boolean,
+    albumAwareCrossfade: Boolean = true,
     onAddMusicDirectoryClick: () -> Unit,
     onRemoveMusicDirectory: (String) -> Unit,
     onRescanLibrary: () -> Unit,
+    onFetchMissingArtwork: () -> Unit = {},
+    onFetchMissingLyrics: () -> Unit = {},
     onChangeDownloadFolderClick: () -> Unit,
+    onThemeAppearanceChange: (ThemeAppearance) -> Unit = {},
+    onAccentPresetChange: (AccentPreset) -> Unit = {},
+    onDynamicSongAccentChange: (Boolean) -> Unit = {},
+    onReduceEffectsChange: (Boolean) -> Unit = {},
     onCrossfadeChange: (Float) -> Unit,
+    onAlbumAwareCrossfadeChange: (Boolean) -> Unit = {},
     onPlaybackSpeedChange: (Float) -> Unit,
-    onSkipSilenceChange: (Boolean) -> Unit,
     onSelectAudioOutput: (String?) -> Unit,
     onSetSmartPlaybackEnabled: (Boolean) -> Unit,
     onUpdateSmartPlaybackSettings: (SmartPlaybackSettings) -> Unit,
@@ -179,6 +204,8 @@ fun SettingsScreenContent(
     modifier: Modifier = Modifier,
 ) {
     val totalBytes = remember(libraryTracks) { libraryTracks.sumOf { it.sizeBytes } }
+    val missingCoversCount = remember(libraryTracks) { libraryTracks.count { it.coverArt.isNullOrBlank() } }
+    val missingLyricsCount = remember(libraryTracks) { libraryTracks.count { !it.isOnline && it.lyrics.isNullOrBlank() } }
 
     LazyColumn(
         modifier = modifier
@@ -202,6 +229,18 @@ fun SettingsScreenContent(
             }
         }
 
+        item(key = "group_appearance") {
+            SettingsGroup(title = "Appearance & Theme") {
+                AppearanceThemeSection(
+                    themeConfig = themeConfig,
+                    onAppearanceChange = onThemeAppearanceChange,
+                    onAccentPresetChange = onAccentPresetChange,
+                    onDynamicSongAccentChange = onDynamicSongAccentChange,
+                    onReduceEffectsChange = onReduceEffectsChange,
+                )
+            }
+        }
+
         item(key = "group_library_storage") {
             SettingsGroup(title = "Library & Storage") {
                 MusicFoldersSection(
@@ -210,6 +249,14 @@ fun SettingsScreenContent(
                     onAddFolder = onAddMusicDirectoryClick,
                     onRemoveFolder = onRemoveMusicDirectory,
                     onRescan = onRescanLibrary,
+                )
+                SettingsDivider()
+                MetadataEnrichmentSection(
+                    missingCoversCount = missingCoversCount,
+                    missingLyricsCount = missingLyricsCount,
+                    batchState = batchMetadataState,
+                    onFetchArtwork = onFetchMissingArtwork,
+                    onFetchLyrics = onFetchMissingLyrics,
                 )
                 SettingsDivider()
                 DownloadFolderSection(
@@ -226,16 +273,16 @@ fun SettingsScreenContent(
                     onCrossfadeChange = onCrossfadeChange,
                 )
                 SettingsDivider()
+                SettingsSwitchRow(
+                    title = "Gapless Within Albums",
+                    subtitle = "Automatically disable crossfade between consecutive tracks from the same album",
+                    checked = albumAwareCrossfade,
+                    onCheckedChange = onAlbumAwareCrossfadeChange,
+                )
+                SettingsDivider()
                 PlaybackSpeedSection(
                     playbackSpeed = playbackSpeed,
                     onPlaybackSpeedChange = onPlaybackSpeedChange,
-                )
-                SettingsDivider()
-                SettingsSwitchRow(
-                    title = "Skip Silence",
-                    subtitle = "Automatically trim quiet gaps during playback",
-                    checked = skipSilenceEnabled,
-                    onCheckedChange = onSkipSilenceChange,
                 )
                 SettingsDivider()
                 AudioOutputSection(
@@ -1340,7 +1387,7 @@ private fun AboutAndUpdatesSection(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.OpenInNew,
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = null,
                                 tint = Color.Black,
                                 modifier = Modifier.size(15.dp),
@@ -1381,6 +1428,261 @@ private fun AboutAndUpdatesSection(
             }
 
             UpdateStatus.IDLE, UpdateStatus.CHECKING -> Unit
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppearanceThemeSection(
+    themeConfig: ThemeConfig,
+    onAppearanceChange: (ThemeAppearance) -> Unit,
+    onAccentPresetChange: (AccentPreset) -> Unit,
+    onDynamicSongAccentChange: (Boolean) -> Unit,
+    onReduceEffectsChange: (Boolean) -> Unit,
+) {
+    val colors = LocalCodaColors.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Visual Style",
+                style = MaterialTheme.typography.titleMedium,
+                color = CodaPalette.TextPrimary,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ThemeAppearance.entries.forEach { style ->
+                    val selected = themeConfig.appearance == style
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) colors.accentMuted else CodaPalette.BgSurfaceElevated)
+                            .border(
+                                0.5.dp,
+                                if (selected) colors.accentBorder else CodaPalette.BorderSubtle,
+                                RoundedCornerShape(12.dp),
+                            )
+                            .clickable(role = Role.RadioButton) { onAppearanceChange(style) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = style.label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) colors.accent else CodaPalette.TextSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = "Accent Color",
+                style = MaterialTheme.typography.titleMedium,
+                color = CodaPalette.TextPrimary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AccentPreset.entries.forEach { preset ->
+                    val selected = !themeConfig.dynamicSongAccent && themeConfig.accentPreset == preset
+                    val swatchColor = Color(preset.primaryHex)
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 38.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) swatchColor.copy(alpha = 0.18f) else CodaPalette.BgSurfaceElevated)
+                            .border(
+                                width = if (selected) 1.dp else 0.5.dp,
+                                color = if (selected) swatchColor else CodaPalette.BorderSubtle,
+                                shape = CircleShape,
+                            )
+                            .clickable(role = Role.RadioButton) {
+                                if (themeConfig.dynamicSongAccent) {
+                                    onDynamicSongAccentChange(false)
+                                }
+                                onAccentPresetChange(preset)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(swatchColor),
+                        )
+                        Text(
+                            text = preset.label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) swatchColor else CodaPalette.TextSecondary,
+                        )
+                    }
+                }
+            }
+        }
+
+        SettingsDivider()
+
+        SettingsSwitchRow(
+            title = "Dynamic Song Accent",
+            subtitle = "Tint controls and highlights from active cover art",
+            checked = themeConfig.dynamicSongAccent,
+            onCheckedChange = onDynamicSongAccentChange,
+        )
+
+        SettingsDivider()
+
+        SettingsSwitchRow(
+            title = "Reduce Visual Effects",
+            subtitle = "Simplify blur and ambient glow for battery & performance",
+            checked = themeConfig.reduceEffects,
+            onCheckedChange = onReduceEffectsChange,
+        )
+    }
+}
+
+@Composable
+private fun MetadataEnrichmentSection(
+    missingCoversCount: Int,
+    missingLyricsCount: Int,
+    batchState: BatchMetadataState,
+    onFetchArtwork: () -> Unit,
+    onFetchLyrics: () -> Unit,
+) {
+    val colors = LocalCodaColors.current
+    val busy = batchState.isFetchingArtwork || batchState.isFetchingLyrics
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(18.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Metadata & Lyrics Enrichment",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CodaPalette.TextPrimary,
+                )
+                Text(
+                    text = "$missingCoversCount missing artwork • $missingLyricsCount missing lyrics",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CodaPalette.TextSecondary,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 40.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(CodaPalette.BgSurfaceElevated)
+                    .border(0.5.dp, CodaPalette.BorderSubtle, RoundedCornerShape(50))
+                    .clickable(enabled = !busy, role = Role.Button, onClick = onFetchArtwork)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                if (batchState.isFetchingArtwork) {
+                    CircularProgressIndicator(
+                        color = colors.accent,
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.ImageSearch,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Fetch Artwork",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = CodaPalette.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 40.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(CodaPalette.BgSurfaceElevated)
+                    .border(0.5.dp, CodaPalette.BorderSubtle, RoundedCornerShape(50))
+                    .clickable(enabled = !busy, role = Role.Button, onClick = onFetchLyrics)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                if (batchState.isFetchingLyrics) {
+                    CircularProgressIndicator(
+                        color = colors.accent,
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Lyrics,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Fetch Lyrics",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = CodaPalette.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        val statusMsg = batchState.progressText ?: batchState.lastSummary
+        if (!statusMsg.isNullOrBlank()) {
+            Text(
+                text = statusMsg,
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.accent,
+            )
         }
     }
 }

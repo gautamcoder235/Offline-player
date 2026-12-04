@@ -112,7 +112,10 @@ import com.coda.player.core.model.Track
 import com.coda.player.core.model.VisualizerFrame
 import com.coda.player.core.ui.components.AnimatedHeart
 import com.coda.player.core.ui.palette.ExtractedArtworkPalette
+import com.coda.player.core.ui.theme.FluidArtworkGlassBackdrop
 import com.coda.player.core.ui.theme.LocalCodaColors
+import com.coda.player.core.ui.theme.codaLiquidGlassSurface
+import com.coda.player.core.ui.theme.codaSheetContainerColor
 import com.coda.player.viewmodel.PlayerViewModel
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -169,8 +172,6 @@ fun TheaterView(
             viewModel.playTrack(track, queueState.contextQueue)
         },
         onSetPlaybackSpeed = { viewModel.setPlaybackSpeed(it) },
-        onSetPlaybackPitch = { viewModel.setPlaybackPitch(it) },
-        onSetSkipSilenceEnabled = { viewModel.setSkipSilenceEnabled(it) },
         onShareTrack = { track -> CodaShareHelper.shareTrack(context, track) },
         onLocateTrack = onLocateTrack,
         sleepTimerPreset = sleepPreset,
@@ -219,8 +220,6 @@ fun TheaterViewContent(
     onPlayQueueTrack: (Int) -> Unit,
     onPlayContextTrack: (Track) -> Unit,
     onSetPlaybackSpeed: (Float) -> Unit = {},
-    onSetPlaybackPitch: (Float) -> Unit = {},
-    onSetSkipSilenceEnabled: (Boolean) -> Unit = {},
     onShareTrack: (Track) -> Unit = {},
     onLocateTrack: ((Track) -> Unit)? = null,
     sleepTimerPreset: Int? = null,
@@ -338,18 +337,18 @@ fun TheaterViewContent(
                 .graphicsLayer {
                     translationY = dismissOffsetAnim.value
                     alpha = (1f - (dismissOffsetAnim.value / (dismissThresholdPx * 3.0f))).coerceIn(0.6f, 1f)
-                }
-                .drawBehind {
-                    drawRect(color = CodaMinimalBg)
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to animatedTint.copy(alpha = 0.30f),
-                            0.45f to animatedTint.copy(alpha = 0.08f),
-                            0.85f to CodaMinimalBg,
-                        ),
-                    )
                 },
         ) {
+            FluidArtworkGlassBackdrop(
+                paletteColors = artworkPalette.colors,
+                accentColor = animatedTint,
+                luminance = artworkPalette.luminance,
+                appearance = colors.appearance,
+                reduceEffects = colors.reduceEffects,
+                blurRadius = if (showInlineLyrics) 58.dp else 44.dp,
+                extraLyricsDim = showInlineLyrics,
+                modifier = Modifier.matchParentSize(),
+            )
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -514,9 +513,11 @@ fun TheaterViewContent(
                             Row(
                                 modifier = Modifier
                                     .padding(bottom = 10.dp)
-                                    .clip(CircleShape)
-                                    .background(CodaMinimalCardBg)
-                                    .border(0.5.dp, CodaMinimalHairline, CircleShape)
+                                    .codaLiquidGlassSurface(
+                                        shape = CircleShape,
+                                        elevated = false,
+                                        enableRefraction = false,
+                                    )
                                     .padding(3.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
@@ -572,15 +573,34 @@ fun TheaterViewContent(
                                 label = "theaterArtworkLyricsToggle",
                             ) { lyricsOpen ->
                                 if (lyricsOpen) {
-                                    SyncedLyricsView(
-                                        lyricsDocument = lyricsDocument,
-                                        isLoading = lyricsLoading,
-                                        positionMs = playbackState.positionMs,
-                                        useSynthesizedWordTimings = useSynthesizedWordTimings,
-                                        onSeekSeconds = onSeekSeconds,
-                                        edgeFadeColor = Color.Transparent,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .then(
+                                                if (colors.isAuraGlass) {
+                                                    Modifier
+                                                        .codaLiquidGlassSurface(
+                                                            shape = RoundedCornerShape(18.dp),
+                                                            elevated = false,
+                                                            tintColor = animatedTint,
+                                                            enableRefraction = false,
+                                                        )
+                                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
+                                    ) {
+                                        SyncedLyricsView(
+                                            lyricsDocument = lyricsDocument,
+                                            isLoading = lyricsLoading,
+                                            positionMs = playbackState.positionMs,
+                                            useSynthesizedWordTimings = useSynthesizedWordTimings,
+                                            onSeekSeconds = onSeekSeconds,
+                                            edgeFadeColor = Color.Transparent,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
                                 } else {
                                     NowPlayingArtworkStage(
                                         track = currentTrack,
@@ -631,7 +651,7 @@ fun TheaterViewContent(
         ModalBottomSheet(
             onDismissRequest = { showActionsSheet = false },
             sheetState = actionsSheetState,
-            containerColor = CodaMinimalSheetBg,
+            containerColor = codaSheetContainerColor(colors),
             contentColor = CodaMinimalTextPrimary,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             dragHandle = {
@@ -706,13 +726,10 @@ fun TheaterViewContent(
                         showSleepSheet = true
                     },
                 )
-                val speedSummary = buildString {
-                    append(formatPlaybackSpeedLabel(playbackState.playbackSpeed))
-                    if (playbackState.skipSilenceEnabled) append(" • Skip Silence")
-                }
+                val speedSummary = formatPlaybackSpeedLabel(playbackState.playbackSpeed)
                 TheaterActionSheetRow(
                     icon = Icons.Rounded.Speed,
-                    label = "Edit Speed & Silence",
+                    label = "Playback Speed",
                     trailing = speedSummary,
                     onClick = {
                         showActionsSheet = false
@@ -723,13 +740,13 @@ fun TheaterViewContent(
         }
     }
 
-    // Playback Speed / Pitch / Skip Silence Sheet
+    // Playback Speed Sheet
     if (showSpeedSheet) {
         val speedSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showSpeedSheet = false },
             sheetState = speedSheetState,
-            containerColor = CodaMinimalSheetBg,
+            containerColor = codaSheetContainerColor(colors),
             contentColor = CodaMinimalTextPrimary,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             dragHandle = {
@@ -745,11 +762,7 @@ fun TheaterViewContent(
             ) {
                 PlaybackTuningControls(
                     playbackSpeed = playbackState.playbackSpeed,
-                    playbackPitch = playbackState.playbackPitch,
-                    skipSilenceEnabled = playbackState.skipSilenceEnabled,
                     onPlaybackSpeedChange = onSetPlaybackSpeed,
-                    onPlaybackPitchChange = onSetPlaybackPitch,
-                    onSkipSilenceChange = onSetSkipSilenceEnabled,
                 )
             }
         }
@@ -1016,9 +1029,7 @@ private fun NowPlayingControlsColumn(
         }
 
         // Quiet Bottom Utility Strip (5 clean 48dp touch targets)
-        val speedActive = abs(playbackState.playbackSpeed - 1.0f) > 0.02f ||
-            abs(playbackState.playbackPitch - 1.0f) > 0.02f ||
-            playbackState.skipSilenceEnabled
+        val speedActive = abs(playbackState.playbackSpeed - 1.0f) > 0.02f
         val sleepActive = sleepTimerPreset != null || playbackState.sleepTimerEndOfTrack
         val sleepBadge = if (sleepActive) {
             formatCountdownBadge(
@@ -1030,8 +1041,23 @@ private fun NowPlayingControlsColumn(
             ""
         }
 
+        val colors = LocalCodaColors.current
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (colors.isAuraGlass) {
+                        Modifier
+                            .codaLiquidGlassSurface(
+                                shape = CircleShape,
+                                elevated = false,
+                                tintColor = colors.songAccent,
+                            )
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    } else {
+                        Modifier
+                    },
+                ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {

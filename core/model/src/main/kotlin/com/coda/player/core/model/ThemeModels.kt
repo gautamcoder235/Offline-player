@@ -36,6 +36,7 @@ data class ThemeConfig(
     val appearance: ThemeAppearance = ThemeAppearance.CLASSIC_OBSIDIAN,
     val accentPreset: AccentPreset = AccentPreset.EMERALD,
     val reduceEffects: Boolean = false,
+    val dynamicSongAccent: Boolean = false,
 )
 
 /**

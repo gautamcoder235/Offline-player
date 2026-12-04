@@ -23,12 +23,17 @@ import kotlin.math.min
 data class ExtractedArtworkPalette(
     val colors: List<Color>,
     val accent: Color,
-)
+    val luminance: Float = 0.25f,
+) {
+    val isBrightArtwork: Boolean
+        get() = luminance >= ArtworkPaletteExtractor.BRIGHT_ARTWORK_LUMINANCE_THRESHOLD
+}
 
 object ArtworkPaletteExtractor {
 
     private const val SAMPLE_SIZE = 32
     private const val HUE_BINS = 12 // 30 degrees each
+    const val BRIGHT_ARTWORK_LUMINANCE_THRESHOLD = 0.52f
 
     val DEFAULT_PALETTE = ExtractedArtworkPalette(
         colors = listOf(
@@ -37,7 +42,28 @@ object ArtworkPaletteExtractor {
             hslColor(200f, 0.66f, 0.34f),
         ),
         accent = hslColor(162f, 0.82f, 0.48f),
+        luminance = 0.25f,
     )
+
+    /**
+     * Returns an adaptive dark scrim alpha (0f..0.45f) based on cover art luminance.
+     * Bright covers (>= 0.52 luminance) receive ~35% dimming to keep controls & lyrics legible,
+     * while darker covers shine through un-dimmed.
+     */
+    fun adaptiveScrimAlpha(luminance: Float, isAuraGlass: Boolean = true): Float {
+        if (!isAuraGlass) return 0f
+        val clamped = luminance.coerceIn(0f, 1f)
+        return when {
+            clamped <= 0.36f -> 0f
+            clamped >= BRIGHT_ARTWORK_LUMINANCE_THRESHOLD -> {
+                (0.35f + (clamped - BRIGHT_ARTWORK_LUMINANCE_THRESHOLD) * 0.25f).coerceIn(0.35f, 0.45f)
+            }
+            else -> {
+                val t = (clamped - 0.36f) / (BRIGHT_ARTWORK_LUMINANCE_THRESHOLD - 0.36f)
+                (t * 0.35f).coerceIn(0f, 0.35f)
+            }
+        }
+    }
 
     private val cache = LruCache<String, ExtractedArtworkPalette>(128)
 
@@ -110,12 +136,16 @@ object ArtworkPaletteExtractor {
             scaled.getPixels(pixels, 0, SAMPLE_SIZE, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE)
 
             val bins = Array(HUE_BINS) { HueBin() }
+            var lumSum = 0f
+            var opaqueCount = 0
             for (px in pixels) {
                 val alpha = (px ushr 24) and 0xFF
                 if (alpha < 128) continue
                 val r = (px ushr 16) and 0xFF
                 val g = (px ushr 8) and 0xFF
                 val b = px and 0xFF
+                lumSum += (0.2126f * (r / 255f) + 0.7152f * (g / 255f) + 0.0722f * (b / 255f))
+                opaqueCount++
                 val (h, s, l) = rgbToHsl(r, g, b)
                 if (l < 0.08f || l > 0.95f || s < 0.15f) continue
                 val weight = s * (1f - abs(2f * l - 1f))
@@ -126,6 +156,7 @@ object ArtworkPaletteExtractor {
                 bin.sSum += s * weight
                 bin.lSum += l * weight
             }
+            val avgLuminance = if (opaqueCount > 0) (lumSum / opaqueCount).coerceIn(0f, 1f) else 0.25f
 
             val ranked = bins.filter { it.weight > 0f }.sortedByDescending { it.weight }
             if (ranked.isEmpty()) {
@@ -135,8 +166,9 @@ object ArtworkPaletteExtractor {
                     androidPalette.getDominantColor(0),
                 )
                 if (dominantRgb == 0) {
-                    cache.put(cacheKey, DEFAULT_PALETTE)
-                    return DEFAULT_PALETTE
+                    val fallback = DEFAULT_PALETTE.copy(luminance = avgLuminance)
+                    cache.put(cacheKey, fallback)
+                    return fallback
                 }
                 val (h, s, l) = rgbToHsl(
                     (dominantRgb shr 16) and 0xFF,
@@ -144,10 +176,11 @@ object ArtworkPaletteExtractor {
                     dominantRgb and 0xFF,
                 )
                 if (s < 0.12f) {
-                    cache.put(cacheKey, DEFAULT_PALETTE)
-                    return DEFAULT_PALETTE
+                    val fallback = DEFAULT_PALETTE.copy(luminance = avgLuminance)
+                    cache.put(cacheKey, fallback)
+                    return fallback
                 }
-                val derived = buildHarmonyFromBase(SwatchHsl(h, s, l))
+                val derived = buildHarmonyFromBase(SwatchHsl(h, s, l), luminance = avgLuminance)
                 cache.put(cacheKey, derived)
                 return derived
             }
@@ -176,7 +209,7 @@ object ArtworkPaletteExtractor {
                 }
             }
 
-            val result = buildHarmonyList(baseSwatch, picked)
+            val result = buildHarmonyList(baseSwatch, picked, luminance = avgLuminance)
             cache.put(cacheKey, result)
             result
         } finally {
@@ -186,13 +219,17 @@ object ArtworkPaletteExtractor {
         }
     }
 
-    private fun buildHarmonyFromBase(base: SwatchHsl): ExtractedArtworkPalette {
-        return buildHarmonyList(base, mutableListOf(base))
+    private fun buildHarmonyFromBase(
+        base: SwatchHsl,
+        luminance: Float = 0.25f,
+    ): ExtractedArtworkPalette {
+        return buildHarmonyList(base, mutableListOf(base), luminance = luminance)
     }
 
     private fun buildHarmonyList(
         baseSwatch: SwatchHsl,
         picked: MutableList<SwatchHsl>,
+        luminance: Float = 0.25f,
     ): ExtractedArtworkPalette {
         val offsets = floatArrayOf(0f, 26f, -22f)
         while (picked.size < 3) {
@@ -211,7 +248,7 @@ object ArtworkPaletteExtractor {
             val clampedL = swatch.l.coerceIn(0.30f, 0.55f)
             hslColor(swatch.h, clampedS, clampedL)
         }
-        return ExtractedArtworkPalette(colors = colors, accent = colors.first())
+        return ExtractedArtworkPalette(colors = colors, accent = colors.first(), luminance = luminance)
     }
 
     private fun hueDistance(a: Float, b: Float): Float {

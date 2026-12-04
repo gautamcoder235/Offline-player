@@ -514,8 +514,31 @@ class PlayerAndOnlineViewModelTest {
     }
 
     @Test
-    fun playerAndSettingsViewModels_delegatePlaybackSpeedPitchAndSkipSilence() = runTest {
+    fun playerAndSettingsViewModels_delegateSpeedCrossfadeThemeAndLyricsOffset() = runTest {
         val env = createMockPlayerEnv()
+        val track = Track(
+            id = "t_off",
+            filePath = "/music/offset.mp3",
+            title = "Offset Song",
+            artist = "Artist",
+            album = "Album",
+        )
+        val raw = "[00:10.00] Line"
+        coEvery { env.lyricsRepo.loadLyrics(track) } returns LyricsDocument(
+            isSynced = true,
+            lines = listOf(LyricLine(10.0, "Line")),
+            rawText = raw,
+            source = "lrclib",
+        )
+        coEvery { env.lyricsRepo.saveLrc(track, any()) } returns Result.success(
+            LyricsDocument(
+                isSynced = true,
+                lines = listOf(LyricLine(10.5, "Line")),
+                rawText = "[offset:500]\n$raw",
+                source = "lrc_file",
+            ),
+        )
+
         val playerVm = PlayerViewModel(
             context = null,
             playbackController = env.playbackController,
@@ -527,17 +550,23 @@ class PlayerAndOnlineViewModelTest {
         )
 
         playerVm.setPlaybackSpeed(1.5f)
-        playerVm.setPlaybackPitch(1.1f)
-        playerVm.setSkipSilenceEnabled(true)
-
         verify { env.playbackController.setPlaybackSpeed(1.5f) }
-        verify { env.playbackController.setPlaybackPitch(1.1f) }
-        verify { env.playbackController.setSkipSilenceEnabled(true) }
 
+        playerVm.loadLyrics(track)
+        advanceUntilIdle()
+        playerVm.adjustLyricsOffset(track, 500)
+        advanceUntilIdle()
+        coVerify { env.lyricsRepo.saveLrc(track, "[offset:500]\n$raw") }
+
+        val customTheme = ThemeConfig(
+            appearance = ThemeAppearance.AURA_GLASS,
+            accentPreset = AccentPreset.CYAN,
+            dynamicSongAccent = true,
+        )
         val settingsRepo = mockk<SettingsRepository>(relaxed = true) {
             every { appSettings } returns MutableStateFlow(AppSettings())
             every { smartPlaybackSettings } returns MutableStateFlow(SmartPlaybackSettings())
-            every { themeConfig } returns MutableStateFlow(ThemeConfig())
+            every { themeConfig } returns MutableStateFlow(customTheme)
         }
         val settingsController = mockk<PlaybackController>(relaxed = true) {
             every { playbackState } returns MutableStateFlow(PlaybackUiState())
@@ -563,11 +592,13 @@ class PlayerAndOnlineViewModelTest {
             ioDispatcher = mainDispatcherRule.dispatcher,
             autoLoadInitialChip = false,
         )
+        advanceUntilIdle()
 
+        assertThat(settingsVm.themeConfig.value).isEqualTo(customTheme)
         settingsVm.setPlaybackSpeed(1.25f)
-        settingsVm.setSkipSilenceEnabled(true)
+        settingsVm.setAlbumAwareCrossfade(false)
         verify { settingsController.setPlaybackSpeed(1.25f) }
-        verify { settingsController.setSkipSilenceEnabled(true) }
+        verify { settingsController.setAlbumAwareCrossfade(false) }
     }
 
     @Test

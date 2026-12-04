@@ -65,6 +65,9 @@ import com.coda.player.core.model.EqualizerPreset
 import com.coda.player.core.model.EqualizerState
 import com.coda.player.core.ui.theme.CodaPalette
 import com.coda.player.core.ui.theme.LocalCodaColors
+import com.coda.player.core.ui.theme.codaGlassCardColor
+import com.coda.player.core.ui.theme.codaLiquidGlassSurface
+import com.coda.player.core.ui.theme.codaSheetContainerColor
 import com.coda.player.viewmodel.PlayerViewModel
 import kotlin.math.max
 import kotlin.math.min
@@ -92,12 +95,13 @@ fun EqualizerModal(
 ) {
     if (!isOpen) return
     val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
+    val colors = LocalCodaColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CodaMinimalSheetBg,
+        containerColor = codaSheetContainerColor(colors),
         contentColor = CodaMinimalTextPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
@@ -176,9 +180,11 @@ fun EqualizerModalContent(
                 Row(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 36.dp)
-                        .clip(CircleShape)
-                        .background(CodaMinimalCardBg)
-                        .border(0.5.dp, CodaMinimalHairline, CircleShape)
+                        .codaLiquidGlassSurface(
+                            shape = CircleShape,
+                            elevated = true,
+                            enableRefraction = false,
+                        )
                         .clickable(onClick = onReset)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -214,9 +220,11 @@ fun EqualizerModalContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(CodaMinimalBg)
-                .border(0.5.dp, CodaMinimalHairline, RoundedCornerShape(16.dp))
+                .codaLiquidGlassSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    elevated = false,
+                    enableRefraction = false,
+                )
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -257,9 +265,11 @@ fun EqualizerModalContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(CodaMinimalBg)
-                .border(0.5.dp, CodaMinimalHairline, RoundedCornerShape(16.dp))
+                .codaLiquidGlassSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    elevated = false,
+                    enableRefraction = false,
+                )
                 .padding(horizontal = 8.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
@@ -305,16 +315,23 @@ fun EqualizerModalContent(
             ) {
                 EqualizerPreset.entries.forEach { preset ->
                     val isActive = equalizerState.preset == preset
-                    Box(
-                        modifier = Modifier
+                    val presetModifier = if (isActive) {
+                        Modifier
                             .defaultMinSize(minHeight = 36.dp)
                             .clip(CircleShape)
-                            .background(if (isActive) colors.accent else CodaMinimalCardBg)
-                            .border(
-                                0.5.dp,
-                                if (isActive) colors.accent else CodaMinimalHairline,
-                                CircleShape,
+                            .background(colors.accent)
+                            .border(0.5.dp, colors.accent, CircleShape)
+                    } else {
+                        Modifier
+                            .defaultMinSize(minHeight = 36.dp)
+                            .codaLiquidGlassSurface(
+                                shape = CircleShape,
+                                elevated = true,
+                                enableRefraction = false,
                             )
+                    }
+                    Box(
+                        modifier = presetModifier
                             .clickable { onSelectPreset(preset) }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center,

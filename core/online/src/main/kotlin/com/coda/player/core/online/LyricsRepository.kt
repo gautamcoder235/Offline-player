@@ -7,6 +7,9 @@ import com.coda.player.core.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -72,6 +75,113 @@ class LyricsRepository @Inject constructor(
     }
 
     /**
+     * Searches LRCLIB (`/api/search`) for candidate lyrics matching [query] and optional [artistName].
+     */
+    suspend fun searchLrcLib(
+        query: String,
+        artistName: String? = null,
+    ): Result<List<LrcLibCandidate>> = withContext(Dispatchers.IO) {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) return@withContext Result.success(emptyList())
+        runCatching {
+            val base = lrclibBaseUrl.toHttpUrl()
+            val combined = if (!artistName.isNullOrBlank() &&
+                !cleanQuery.contains(artistName, ignoreCase = true)
+            ) {
+                "$cleanQuery ${artistName.trim()}"
+            } else {
+                cleanQuery
+            }
+            val url = base.newBuilder()
+                .addPathSegments("api/search")
+                .addQueryParameter("q", combined)
+                .build()
+                .toString()
+            if (!SsrfGuard.isSafeRemoteUrl(url)) {
+                throw IOException("Blocked unsafe URL")
+            }
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", CODA_USER_AGENT)
+                .get()
+                .build()
+
+            okHttpClient.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IOException("LRCLIB search returned HTTP ${resp.code}")
+                }
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use emptyList()
+                json.decodeFromString<List<LrcLibResponse>>(body)
+                    .filter { !it.syncedLyrics.isNullOrBlank() || !it.plainLyrics.isNullOrBlank() }
+                    .mapIndexed { idx, item ->
+                        LrcLibCandidate(
+                            id = item.id ?: idx.toLong(),
+                            trackName = item.trackName?.takeIf { it.isNotBlank() } ?: cleanQuery,
+                            artistName = item.artistName?.takeIf { it.isNotBlank() } ?: "Unknown Artist",
+                            albumName = item.albumName,
+                            durationSec = item.duration,
+                            instrumental = item.instrumental ?: false,
+                            syncedLyrics = item.syncedLyrics?.takeIf { it.isNotBlank() },
+                            plainLyrics = item.plainLyrics?.takeIf { it.isNotBlank() },
+                        )
+                    }
+            }
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+        }
+    }
+
+    /**
+     * Batch-fetches missing lyrics from LRCLIB for local tracks lacking `.lrc` files and
+     * embedded lyrics, caching `.none` sentinels for misses to avoid repeated lookups.
+     */
+    suspend fun batchFetchMissingLyrics(
+        tracks: List<Track>,
+        throttleMs: Long = 120L,
+        onProgress: suspend (completed: Int, total: Int, fetchedCount: Int) -> Unit = { _, _, _ -> },
+        onTrackLyricsFetched: suspend (Track, String) -> Unit = { _, _ -> },
+    ): Map<String, String> = withContext(Dispatchers.IO) {
+        val candidates = tracks.filter { track ->
+            !track.isOnline &&
+                track.lyrics.isNullOrBlank() &&
+                readLocalLrc(track) == null &&
+                readEmbeddedTagLyrics(track) == null &&
+                !appPrivateMissSentinel(track).isFile
+        }
+        val total = candidates.size
+        if (total == 0) {
+            onProgress(0, 0, 0)
+            return@withContext emptyMap()
+        }
+
+        val fetched = LinkedHashMap<String, String>()
+        candidates.forEachIndexed { index, track ->
+            currentCoroutineContext().ensureActive()
+            val remote = fetchFromLrcLib(track)
+            val content = remote?.syncedLyrics?.takeIf { it.isNotBlank() }
+                ?: remote?.plainLyrics?.takeIf { it.isNotBlank() }
+            if (!content.isNullOrBlank()) {
+                runCatching { writeLrcInternal(track, content) }
+                fetched[track.id] = content
+                onTrackLyricsFetched(track, content)
+            } else if (remote != null || track.title.isNotBlank()) {
+                runCatching {
+                    appPrivateMissSentinel(track).apply {
+                        parentFile?.mkdirs()
+                        writeText("")
+                    }
+                }
+            }
+            onProgress(index + 1, total, fetched.size)
+            if (throttleMs > 0L) {
+                delay(throttleMs)
+            }
+        }
+        fetched
+    }
+
+    /**
      * Persists edited LRC content to disk (beside the audio file when writable, or
      * into app-private `lyrics/` storage) and returns the parsed [LyricsDocument].
      */
@@ -117,6 +227,7 @@ class LyricsRepository @Inject constructor(
     }
 
     private fun writeLrcInternal(track: Track, content: String) {
+        runCatching { appPrivateMissSentinel(track).delete() }
         val localAudioFile = resolveLocalFile(track.filePath)
         if (localAudioFile != null) {
             val targetLrc = siblingLrcFile(localAudioFile)
@@ -208,6 +319,29 @@ class LyricsRepository @Inject constructor(
             .replace(Regex("""[^A-Za-z0-9._-]"""), "_")
             .take(120)
         return File(File(context.filesDir, "lyrics"), "$safeId.lrc")
+    }
+
+    private fun appPrivateMissSentinel(track: Track): File {
+        val safeId = (track.id.ifBlank { "${track.artist}_${track.title}" })
+            .replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+            .take(120)
+        return File(File(context.filesDir, "lyrics"), "$safeId.none")
+    }
+
+    data class LrcLibCandidate(
+        val id: Long,
+        val trackName: String,
+        val artistName: String,
+        val albumName: String? = null,
+        val durationSec: Double? = null,
+        val instrumental: Boolean = false,
+        val syncedLyrics: String? = null,
+        val plainLyrics: String? = null,
+    ) {
+        val isSynced: Boolean
+            get() = !syncedLyrics.isNullOrBlank()
+        val bestLyrics: String
+            get() = syncedLyrics ?: plainLyrics.orEmpty()
     }
 
     @Serializable

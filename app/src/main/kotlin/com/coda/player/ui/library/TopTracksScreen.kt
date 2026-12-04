@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Pause
@@ -30,7 +31,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +61,8 @@ fun TopTracksScreen(
 ) {
     val topTracks by viewModel.topTracks.collectAsStateWithLifecycle()
     val activeRange by viewModel.topTracksRange.collectAsStateWithLifecycle()
+    val listeningInsights by viewModel.listeningInsights.collectAsStateWithLifecycle()
+    var showInsightsSheet by rememberSaveable { mutableStateOf(false) }
     val playbackStatus = rememberPlaybackTrackStatus(viewModel)
     val colors = LocalCodaColors.current
     val shellHandlesToasts = LocalShellHandlesToastsAndConsent.current
@@ -245,6 +251,13 @@ fun TopTracksScreen(
                                     onClick = { viewModel.saveTopTracksAsPlaylist() },
                                 )
                             }
+
+                            MinimalOutlinedPillButton(
+                                icon = Icons.Rounded.AutoGraph,
+                                label = "Sound Capsule",
+                                iconTint = colors.accent,
+                                onClick = { showInsightsSheet = true },
+                            )
                         }
                     }
                 }
@@ -288,4 +301,14 @@ fun TopTracksScreen(
             )
         }
     }
+
+    ListeningInsightsSheet(
+        isOpen = showInsightsSheet,
+        insights = listeningInsights,
+        onPlayTrack = { track, list ->
+            showInsightsSheet = false
+            viewModel.playTrack(track, list, "top_tracks")
+        },
+        onDismiss = { showInsightsSheet = false },
+    )
 }

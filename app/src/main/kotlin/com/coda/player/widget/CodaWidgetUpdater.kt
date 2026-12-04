@@ -12,6 +12,8 @@ import androidx.media3.common.util.UnstableApi
 import com.coda.player.core.audio.PlaybackController
 import com.coda.player.core.database.SettingsRepository
 import com.coda.player.core.model.PlaybackUiState
+import com.coda.player.core.model.QueueUiState
+import com.coda.player.core.online.SsrfGuard
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +55,8 @@ class CodaWidgetUpdater @Inject constructor(
         val artist: String,
         val coverArt: String?,
         val isPlaying: Boolean,
+        val isLiked: Boolean,
+        val upNextLabel: String,
         val accentHex: Long,
     )
 
@@ -62,17 +66,11 @@ class CodaWidgetUpdater @Inject constructor(
         scope.launch {
             combine(
                 playbackController.playbackState,
+                playbackController.queueState,
+                playbackController.isCurrentTrackLiked,
                 settingsRepository.themeConfig,
-            ) { playback: PlaybackUiState, theme ->
-                val track = playback.currentTrack
-                WidgetSnapshot(
-                    trackId = track?.id.orEmpty(),
-                    title = track?.title.orEmpty(),
-                    artist = track?.artist.orEmpty(),
-                    coverArt = track?.coverArt,
-                    isPlaying = playback.isPlaying,
-                    accentHex = theme.accentPreset.primaryHex,
-                )
+            ) { playback: PlaybackUiState, queue: QueueUiState, isLiked: Boolean, theme ->
+                buildSnapshot(playback, queue, isLiked, theme.accentPreset.primaryHex)
             }
                 .distinctUntilChanged()
                 .collectLatest { snapshot ->
@@ -83,19 +81,39 @@ class CodaWidgetUpdater @Inject constructor(
 
     suspend fun syncNow() {
         val playback = playbackController.playbackState.value
-        val track = playback.currentTrack
+        val queue = playbackController.queueState.value
+        val isLiked = playbackController.isCurrentTrackLiked.value
         val accentHex = runCatching {
             settingsRepository.themeConfig.first().accentPreset.primaryHex
         }.getOrDefault(CodaGlanceWidget.DEFAULT_ACCENT_HEX)
-        val snapshot = WidgetSnapshot(
+        val snapshot = buildSnapshot(playback, queue, isLiked, accentHex)
+        pushSnapshotToWidgets(snapshot)
+    }
+
+    private fun buildSnapshot(
+        playback: PlaybackUiState,
+        queue: QueueUiState,
+        isLiked: Boolean,
+        accentHex: Long,
+    ): WidgetSnapshot {
+        val track = playback.currentTrack
+        val upNextTrack = when {
+            queue.userQueue.isNotEmpty() -> queue.userQueue.first()
+            queue.currentContextIndex in 0 until queue.contextQueue.lastIndex ->
+                queue.contextQueue[queue.currentContextIndex + 1]
+            else -> null
+        }
+        val upNextLabel = upNextTrack?.let { "Up next: ${it.title}" }.orEmpty()
+        return WidgetSnapshot(
             trackId = track?.id.orEmpty(),
             title = track?.title.orEmpty(),
             artist = track?.artist.orEmpty(),
             coverArt = track?.coverArt,
             isPlaying = playback.isPlaying,
+            isLiked = isLiked,
+            upNextLabel = upNextLabel,
             accentHex = accentHex,
         )
-        pushSnapshotToWidgets(snapshot)
     }
 
     private suspend fun pushSnapshotToWidgets(snapshot: WidgetSnapshot) {
@@ -115,6 +133,8 @@ class CodaWidgetUpdater @Inject constructor(
                         prefs.remove(CodaGlanceWidget.KEY_COVER_ART)
                     }
                     prefs[CodaGlanceWidget.KEY_IS_PLAYING] = snapshot.isPlaying
+                    prefs[CodaGlanceWidget.KEY_IS_LIKED] = snapshot.isLiked
+                    prefs[CodaGlanceWidget.KEY_UP_NEXT_LABEL] = snapshot.upNextLabel
                     prefs[CodaGlanceWidget.KEY_ACCENT_HEX] = snapshot.accentHex
                 }
             }
@@ -191,10 +211,11 @@ class CodaWidgetUpdater @Inject constructor(
             when {
                 source.startsWith("https://", ignoreCase = true) ||
                     source.startsWith("http://", ignoreCase = true) -> {
+                    if (!SsrfGuard.isSafeRemoteUrl(source)) return null
                     val conn = (URL(source).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 6_000
                         readTimeout = 8_000
-                        instanceFollowRedirects = true
+                        instanceFollowRedirects = false
                     }
                     try {
                         if (conn.responseCode !in 200..299) return null

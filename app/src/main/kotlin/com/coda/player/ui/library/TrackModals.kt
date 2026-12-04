@@ -95,6 +95,8 @@ import com.coda.player.core.model.TagUpdate
 import com.coda.player.core.model.Track
 import com.coda.player.core.ui.theme.CodaPalette
 import com.coda.player.core.ui.theme.LocalCodaColors
+import com.coda.player.core.ui.theme.codaGlassCardColor
+import com.coda.player.core.ui.theme.codaSheetContainerColor
 import com.coda.player.ui.player.CodaShareHelper
 import com.coda.player.viewmodel.LibraryViewModel
 import com.coda.player.viewmodel.TagEditUiState
@@ -147,7 +149,7 @@ fun EditTrackTagsDialog(
     ModalBottomSheet(
         onDismissRequest = { if (!tagEditState.isSaving) onDismiss() },
         sheetState = sheetState,
-        containerColor = CodaPalette.BgSurface,
+        containerColor = codaSheetContainerColor(colors),
         contentColor = CodaPalette.TextPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
@@ -473,7 +475,7 @@ fun DeleteTrackDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CodaPalette.BgSurface,
+        containerColor = codaSheetContainerColor(colors),
         contentColor = CodaPalette.TextPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
@@ -524,8 +526,8 @@ fun DeleteTrackDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(CodaPalette.BgSurfaceElevated)
-                    .border(0.5.dp, CodaPalette.BorderSubtle, RoundedCornerShape(12.dp))
+                    .background(codaGlassCardColor(colors, elevated = true))
+                    .border(0.5.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -699,7 +701,7 @@ fun AddToPlaylistSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CodaPalette.BgSurface,
+        containerColor = codaSheetContainerColor(colors),
         contentColor = CodaPalette.TextPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
@@ -776,8 +778,8 @@ fun AddToPlaylistSheet(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 56.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(CodaPalette.BgSurfaceElevated)
-                                .border(0.5.dp, CodaPalette.BorderSubtle, RoundedCornerShape(12.dp))
+                                .background(codaGlassCardColor(colors, elevated = true))
+                                .border(0.5.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
                                 .clickable {
                                     onSelectPlaylist(pl)
                                     onDismiss()
@@ -847,7 +849,7 @@ fun TrackContextMenuSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CodaPalette.BgSurface,
+        containerColor = codaSheetContainerColor(colors),
         contentColor = CodaPalette.TextPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {

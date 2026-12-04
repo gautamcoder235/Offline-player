@@ -46,11 +46,16 @@ class SettingsRepositoryTest {
         assertThat(customEq.bandGainsDb[2]).isEqualTo(4.5f)
 
         repo.updateThemeConfig {
-            it.copy(appearance = ThemeAppearance.AURA_GLASS, accentPreset = AccentPreset.CYAN)
+            it.copy(
+                appearance = ThemeAppearance.AURA_GLASS,
+                accentPreset = AccentPreset.CYAN,
+                dynamicSongAccent = true,
+            )
         }
         val theme = repo.themeConfig.first()
         assertThat(theme.appearance).isEqualTo(ThemeAppearance.AURA_GLASS)
         assertThat(theme.accentPreset).isEqualTo(AccentPreset.CYAN)
+        assertThat(theme.dynamicSongAccent).isTrue()
 
         repo.updateSmartPlaybackSettings(SmartPlaybackSettings(minAudioDurationMs = 200L))
         assertThat(repo.smartPlaybackSettings.first().minAudioDurationMs).isEqualTo(1200L)
@@ -60,9 +65,8 @@ class SettingsRepositoryTest {
                 isShuffle = true,
                 repeatMode = RepeatMode.ALL,
                 crossfadeSeconds = 4.5f,
+                albumAwareCrossfade = false,
                 playbackSpeed = 1.5f,
-                playbackPitch = 1.1f,
-                skipSilenceEnabled = true,
             )
         }
         repo.setLastTrack("trk_42", positionMs = 95_000L)
@@ -70,9 +74,8 @@ class SettingsRepositoryTest {
         assertThat(prefs.isShuffle).isTrue()
         assertThat(prefs.repeatMode).isEqualTo(RepeatMode.ALL)
         assertThat(prefs.crossfadeSeconds).isEqualTo(4.5f)
+        assertThat(prefs.albumAwareCrossfade).isFalse()
         assertThat(prefs.playbackSpeed).isEqualTo(1.5f)
-        assertThat(prefs.playbackPitch).isEqualTo(1.1f)
-        assertThat(prefs.skipSilenceEnabled).isTrue()
         assertThat(prefs.lastTrackId).isEqualTo("trk_42")
         assertThat(prefs.lastPositionMs).isEqualTo(95_000L)
     }

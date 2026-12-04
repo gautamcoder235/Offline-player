@@ -275,7 +275,7 @@ class CodaMediaLibraryService : MediaLibraryService() {
             val item = state.currentTrack?.toMediaItem()
             val meta = state.currentTrack?.toMediaMetadata() ?: MediaMetadata.EMPTY
             val repeat = state.repeatMode.toMedia3RepeatMode()
-            val params = PlaybackParameters(state.playbackSpeed, state.playbackPitch)
+            val params = PlaybackParameters(state.playbackSpeed, 1.0f)
             for (listener in sessionListeners) {
                 listener.onMediaItemTransition(item, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
                 listener.onMediaMetadataChanged(meta)
@@ -309,8 +309,8 @@ class CodaMediaLibraryService : MediaLibraryService() {
                     listener.onRepeatModeChanged(repeat)
                 }
             }
-            if (prev?.playbackSpeed != next.playbackSpeed || prev?.playbackPitch != next.playbackPitch) {
-                val params = PlaybackParameters(next.playbackSpeed, next.playbackPitch)
+            if (prev?.playbackSpeed != next.playbackSpeed) {
+                val params = PlaybackParameters(next.playbackSpeed, 1.0f)
                 for (listener in sessionListeners) {
                     listener.onPlaybackParametersChanged(params)
                 }
@@ -406,12 +406,11 @@ class CodaMediaLibraryService : MediaLibraryService() {
 
         override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
             playbackController.setPlaybackSpeed(playbackParameters.speed)
-            playbackController.setPlaybackPitch(playbackParameters.pitch)
         }
 
         override fun getPlaybackParameters(): PlaybackParameters {
             val state = playbackController.playbackState.value
-            return PlaybackParameters(state.playbackSpeed, state.playbackPitch)
+            return PlaybackParameters(state.playbackSpeed, 1.0f)
         }
 
         override fun getDuration(): Long {
