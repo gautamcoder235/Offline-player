@@ -60,7 +60,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -1149,7 +1148,6 @@ private fun CodaPhoneBottomNavBar(
 ) {
     val colors = LocalCodaColors.current
     Column(modifier = Modifier.fillMaxWidth()) {
-        HorizontalDivider(thickness = 0.5.dp, color = CodaPalette.BorderSubtle)
         NavigationBar(
             containerColor = CodaPalette.BgOled,
             contentColor = CodaPalette.TextPrimary,

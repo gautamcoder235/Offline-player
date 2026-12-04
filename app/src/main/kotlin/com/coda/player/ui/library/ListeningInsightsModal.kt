@@ -130,18 +130,11 @@ fun ListeningInsightsContent(
                         modifier = Modifier.size(20.dp),
                     )
                 }
-                Column {
-                    Text(
-                        text = "Sound Capsule",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = CodaPalette.TextPrimary,
-                    )
-                    Text(
-                        text = "Your local listening insights",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = CodaPalette.TextSecondary,
-                    )
-                }
+                Text(
+                    text = "Sound Capsule",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = CodaPalette.TextPrimary,
+                )
             }
 
             IconButton(
@@ -177,7 +170,7 @@ fun ListeningInsightsContent(
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = "Play music in CODA to unlock your Sound Capsule stats, streaks, and genre breakdown.",
+                    text = "Play music to build stats & streaks.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = CodaPalette.TextSecondary,
                     textAlign = TextAlign.Center,

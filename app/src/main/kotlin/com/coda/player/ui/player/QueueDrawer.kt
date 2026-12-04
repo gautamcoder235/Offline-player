@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -313,7 +312,7 @@ fun QueueDrawerContent(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "Queue is empty. Add songs from your library or search.",
+                            text = "Queue is empty",
                             style = MaterialTheme.typography.bodyMedium,
                             color = CodaMinimalTextMuted,
                             textAlign = TextAlign.Center,
@@ -489,8 +488,6 @@ fun QueueDrawerContent(
 
             if (upcomingContext.isNotEmpty()) {
                 item(key = "divider_context", contentType = "section_header") {
-                    Spacer(Modifier.height(6.dp))
-                    HorizontalDivider(color = CodaMinimalHairline)
                     Text(
                         text = "NEXT FROM PLAYLIST",
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -498,7 +495,7 @@ fun QueueDrawerContent(
                             letterSpacing = 0.8.sp,
                         ),
                         color = CodaMinimalTextMuted,
-                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
                     )
                 }
 

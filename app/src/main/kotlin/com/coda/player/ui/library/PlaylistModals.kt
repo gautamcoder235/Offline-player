@@ -43,7 +43,6 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -424,9 +423,6 @@ fun CreateEditPlaylistDialog(
                                         },
                                     )
                                 }
-                                if (artists.isNotEmpty() && albums.isNotEmpty()) {
-                                    HorizontalDivider(color = CodaPalette.BorderSubtle)
-                                }
                                 albums.take(15).forEach { album ->
                                     DropdownMenuItem(
                                         text = {
@@ -591,7 +587,6 @@ fun CreateEditPlaylistDialog(
 
             // Footer Actions
             if (playlist != null && (onExport != null || onDelete != null)) {
-                HorizontalDivider(color = CodaPalette.BorderSubtle)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

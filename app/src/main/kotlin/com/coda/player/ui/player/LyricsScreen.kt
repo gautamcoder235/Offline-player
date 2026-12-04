@@ -35,7 +35,6 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -168,7 +167,7 @@ fun LyricsScreenContent(
                 color = CodaMinimalTextSecondary,
             )
             Text(
-                text = "Play a track to read synchronized lyrics",
+                text = "Play a track to view lyrics",
                 style = MaterialTheme.typography.bodyMedium,
                 color = CodaMinimalTextMuted,
                 textAlign = TextAlign.Center,
@@ -371,8 +370,6 @@ fun LyricsScreenContent(
             }
         }
 
-        HorizontalDivider(color = CodaMinimalHairline)
-
         if (!isEditing && showSyncBar && lyricsDocument?.isSynced == true) {
             val offsetMs = remember(lyricsDocument.rawText) {
                 LrcParser.extractOffsetMs(lyricsDocument.rawText)
@@ -406,7 +403,6 @@ fun LyricsScreenContent(
                     }
                 }
             }
-            HorizontalDivider(color = CodaMinimalHairline)
         }
 
         // Full-bleed Reading Body OR LRC Editor
@@ -423,7 +419,7 @@ fun LyricsScreenContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Paste or edit LRC or Enhanced LRC timestamps (e.g. [00:15.30] <00:15.30>Word):",
+                        text = "LRC / Enhanced LRC timestamps:",
                         style = MaterialTheme.typography.bodyMedium,
                         color = CodaMinimalTextSecondary,
                     )
@@ -467,8 +463,8 @@ fun LyricsScreenContent(
                     positionMs = positionMs,
                     useSynthesizedWordTimings = useSynthesizedWordTimings,
                     onSeekSeconds = onSeekSeconds,
-                    emptyTitle = "No lyrics available",
-                    emptySubtitle = "Tap Search to fetch from LRCLIB or Edit to add synced lyrics.",
+                    emptyTitle = "No lyrics",
+                    emptySubtitle = "Search LRCLIB or Edit to add",
                     edgeFadeColor = if (colors.isAuraGlass) Color.Transparent else CodaMinimalBg,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -617,7 +613,7 @@ private fun LrcLibSearchSheet(
                     }
                     results.isEmpty() -> {
                         Text(
-                            text = "No matching lyrics found. Try refining the title or artist.",
+                            text = "No results",
                             style = MaterialTheme.typography.bodyMedium,
                             color = CodaMinimalTextMuted,
                             textAlign = TextAlign.Center,

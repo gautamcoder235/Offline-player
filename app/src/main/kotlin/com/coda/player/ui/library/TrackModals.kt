@@ -55,7 +55,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -513,11 +512,6 @@ fun DeleteTrackDialog(
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = CodaPalette.TextPrimary,
                     )
-                    Text(
-                        text = "Choose how to remove ${if (isBatch) "these songs" else "this song"}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = CodaPalette.TextSecondary,
-                    )
                 }
             }
 
@@ -569,8 +563,8 @@ fun DeleteTrackDialog(
                 selected = deleteFromDisk,
                 accentColor = CodaPalette.Danger,
                 icon = Icons.Rounded.DeleteForever,
-                title = "Delete permanently from device",
-                subtitle = "Deletes audio file(s) from storage and removes them from all playlists.",
+                title = "Delete from device",
+                subtitle = "Removes files and playlist entries",
                 onClick = { deleteFromDisk = true },
             )
 
@@ -578,8 +572,8 @@ fun DeleteTrackDialog(
                 selected = !deleteFromDisk,
                 accentColor = colors.accent,
                 icon = Icons.Rounded.LibraryMusic,
-                title = "Remove from library & playlists only",
-                subtitle = "Keeps the original audio file(s) safe on your device.",
+                title = "Remove from library",
+                subtitle = "Keeps files on device",
                 onClick = { deleteFromDisk = false },
             )
 
@@ -751,7 +745,7 @@ fun AddToPlaylistSheet(
 
             if (playlists.isEmpty()) {
                 Text(
-                    text = "No custom playlists yet. Tap above to create your first one.",
+                    text = "No playlists yet.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = CodaPalette.TextSecondary,
                     modifier = Modifier.padding(vertical = 12.dp),
@@ -897,10 +891,7 @@ fun TrackContextMenuSheet(
                 }
             }
 
-            HorizontalDivider(
-                color = CodaPalette.BorderSubtle,
-                modifier = Modifier.padding(vertical = 6.dp),
-            )
+            Spacer(modifier = Modifier.height(6.dp))
 
             SheetActionRow(
                 icon = Icons.Rounded.PlayArrow,
@@ -954,10 +945,7 @@ fun TrackContextMenuSheet(
             )
 
             if (isCustomPlaylist) {
-                HorizontalDivider(
-                    color = CodaPalette.BorderSubtle,
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
+                Spacer(modifier = Modifier.height(6.dp))
                 if (canMoveUp && onMoveUp != null) {
                     SheetActionRow(
                         icon = Icons.Rounded.KeyboardArrowUp,
@@ -991,10 +979,7 @@ fun TrackContextMenuSheet(
                 }
             }
 
-            HorizontalDivider(
-                color = CodaPalette.BorderSubtle,
-                modifier = Modifier.padding(vertical = 6.dp),
-            )
+            Spacer(modifier = Modifier.height(6.dp))
 
             SheetActionRow(
                 icon = Icons.Rounded.Share,

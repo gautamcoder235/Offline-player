@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -222,7 +221,7 @@ fun SettingsScreenContent(
                     color = CodaPalette.TextPrimary,
                 )
                 Text(
-                    text = "CODA v${BuildConfig.VERSION_NAME} • ${libraryTracks.size} tracks • ${formatStorageSize(totalBytes)}",
+                    text = "${libraryTracks.size} tracks • ${formatStorageSize(totalBytes)}",
                     style = MaterialTheme.typography.labelLarge,
                     color = CodaPalette.TextSecondary,
                 )
@@ -250,7 +249,6 @@ fun SettingsScreenContent(
                     onRemoveFolder = onRemoveMusicDirectory,
                     onRescan = onRescanLibrary,
                 )
-                SettingsDivider()
                 MetadataEnrichmentSection(
                     missingCoversCount = missingCoversCount,
                     missingLyricsCount = missingLyricsCount,
@@ -258,7 +256,6 @@ fun SettingsScreenContent(
                     onFetchArtwork = onFetchMissingArtwork,
                     onFetchLyrics = onFetchMissingLyrics,
                 )
-                SettingsDivider()
                 DownloadFolderSection(
                     downloadDirectory = appSettings.downloadDirectory,
                     onBrowse = onChangeDownloadFolderClick,
@@ -272,19 +269,16 @@ fun SettingsScreenContent(
                     crossfadeSec = appSettings.crossfadeDurationSec,
                     onCrossfadeChange = onCrossfadeChange,
                 )
-                SettingsDivider()
                 SettingsSwitchRow(
                     title = "Gapless Within Albums",
-                    subtitle = "Automatically disable crossfade between consecutive tracks from the same album",
+                    subtitle = "Skip crossfade within albums",
                     checked = albumAwareCrossfade,
                     onCheckedChange = onAlbumAwareCrossfadeChange,
                 )
-                SettingsDivider()
                 PlaybackSpeedSection(
                     playbackSpeed = playbackSpeed,
                     onPlaybackSpeedChange = onPlaybackSpeedChange,
                 )
-                SettingsDivider()
                 AudioOutputSection(
                     audioDevices = audioDevices,
                     onSelectDevice = onSelectAudioOutput,
@@ -345,15 +339,6 @@ private fun SettingsGroup(
     }
 }
 
-@Composable
-private fun SettingsDivider() {
-    HorizontalDivider(
-        thickness = 0.5.dp,
-        color = CodaPalette.BorderSubtle,
-        modifier = Modifier.padding(horizontal = 16.dp),
-    )
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MusicFoldersSection(
@@ -375,18 +360,12 @@ private fun MusicFoldersSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Music Folders",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CodaPalette.TextPrimary,
-                )
-                Text(
-                    text = "Scanned alongside device MediaStore audio",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = CodaPalette.TextSecondary,
-                )
-            }
+            Text(
+                text = "Music Folders",
+                style = MaterialTheme.typography.titleMedium,
+                color = CodaPalette.TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
 
             Spacer(modifier = Modifier.width(8.dp))
 
@@ -423,13 +402,7 @@ private fun MusicFoldersSection(
             }
         }
 
-        if (directories.isEmpty()) {
-            Text(
-                text = "No custom folders added yet.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = CodaPalette.TextMuted,
-            )
-        } else {
+        if (directories.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -846,12 +819,9 @@ private fun SmartPauseSection(
     Column(modifier = Modifier.fillMaxWidth()) {
         SettingsSwitchRow(
             title = if (status.isExternalAudioActive) "Smart Pause • External Audio" else "Smart Pause",
-            subtitle = "Auto-pause & resume around calls or external apps",
             checked = settings.enabled,
             onCheckedChange = onSetEnabled,
         )
-
-        SettingsDivider()
 
         SettingsSwitchRow(
             title = "Auto-Pause",
@@ -859,15 +829,11 @@ private fun SmartPauseSection(
             onCheckedChange = { onUpdateSettings(settings.copy(autoPause = it)) },
         )
 
-        SettingsDivider()
-
         SettingsSwitchRow(
             title = "Auto-Resume",
             checked = settings.autoResume,
             onCheckedChange = { onUpdateSettings(settings.copy(autoResume = it)) },
         )
-
-        SettingsDivider()
 
         Column(
             modifier = Modifier
@@ -988,8 +954,6 @@ private fun SmartPauseSection(
             }
         }
 
-        SettingsDivider()
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1042,7 +1006,7 @@ private fun SmartPauseSection(
                     singleLine = true,
                     placeholder = {
                         Text(
-                            text = "Add usage or app (e.g. game)",
+                            text = "Exclude app...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = CodaPalette.TextMuted,
                         )
@@ -1124,8 +1088,6 @@ private fun SmartPauseSection(
             }
         }
 
-        SettingsDivider()
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1184,7 +1146,7 @@ private fun SmartPauseSection(
 
                 if (status.activeSessions.isEmpty()) {
                     Text(
-                        text = "No active external audio sessions detected",
+                        text = "None active",
                         style = MaterialTheme.typography.bodyMedium,
                         color = CodaPalette.TextMuted,
                     )
@@ -1278,18 +1240,12 @@ private fun AboutAndUpdatesSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "CODA",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CodaPalette.TextPrimary,
-                )
-                Text(
-                    text = "Version ${result.currentVersion.ifBlank { BuildConfig.VERSION_NAME }}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = CodaPalette.TextSecondary,
-                )
-            }
+            Text(
+                text = "CODA v${result.currentVersion.ifBlank { BuildConfig.VERSION_NAME }}",
+                style = MaterialTheme.typography.titleMedium,
+                color = CodaPalette.TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
 
             Row(
                 modifier = Modifier
@@ -1317,7 +1273,7 @@ private fun AboutAndUpdatesSection(
                     )
                 }
                 Text(
-                    text = if (isChecking) "Checking" else "Check for Updates",
+                    text = if (isChecking) "Checking" else "Check Updates",
                     style = MaterialTheme.typography.labelLarge,
                     color = CodaPalette.TextPrimary,
                 )
@@ -1538,20 +1494,14 @@ private fun AppearanceThemeSection(
             }
         }
 
-        SettingsDivider()
-
         SettingsSwitchRow(
             title = "Dynamic Song Accent",
-            subtitle = "Tint controls and highlights from active cover art",
             checked = themeConfig.dynamicSongAccent,
             onCheckedChange = onDynamicSongAccentChange,
         )
 
-        SettingsDivider()
-
         SettingsSwitchRow(
             title = "Reduce Visual Effects",
-            subtitle = "Simplify blur and ambient glow for battery & performance",
             checked = themeConfig.reduceEffects,
             onCheckedChange = onReduceEffectsChange,
         )
@@ -1587,12 +1537,12 @@ private fun MetadataEnrichmentSection(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Metadata & Lyrics Enrichment",
+                    text = "Metadata & Lyrics",
                     style = MaterialTheme.typography.titleMedium,
                     color = CodaPalette.TextPrimary,
                 )
                 Text(
-                    text = "$missingCoversCount missing artwork • $missingLyricsCount missing lyrics",
+                    text = "$missingCoversCount missing art • $missingLyricsCount missing lyrics",
                     style = MaterialTheme.typography.bodyMedium,
                     color = CodaPalette.TextSecondary,
                 )

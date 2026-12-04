@@ -37,8 +37,8 @@ android {
         applicationId = "com.coda.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.16"
+        versionCode = 4
+        versionName = "0.1.17"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

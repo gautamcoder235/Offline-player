@@ -318,7 +318,7 @@ fun LibraryAllScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectionHeaderRow(
                             title = "Made For You",
-                            subtitle = "Curated mixes from your local library",
+                            subtitle = null,
                             actionLabel = "See all",
                             onActionClick = { onOpenSubTab(LibrarySubTab.PLAYLISTS) },
                         )
@@ -366,7 +366,7 @@ fun LibraryAllScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SectionHeaderRow(
                         title = "Your Playlists",
-                        subtitle = if (playlists.isEmpty()) "Build your first mix" else "${playlists.size} ${if (playlists.size == 1) "playlist" else "playlists"}",
+                        subtitle = if (playlists.isEmpty()) null else "${playlists.size} ${if (playlists.size == 1) "playlist" else "playlists"}",
                         actionLabel = if (playlists.isNotEmpty()) "Manage" else "Create",
                         onActionClick = {
                             if (playlists.isNotEmpty()) onOpenSubTab(LibrarySubTab.PLAYLISTS) else onCreatePlaylist()
@@ -421,7 +421,7 @@ fun LibraryAllScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectionHeaderRow(
                             title = "Jump Back In",
-                            subtitle = "Artists from your collection",
+                            subtitle = null,
                             actionLabel = "Artists",
                             onActionClick = { onOpenSubTab(LibrarySubTab.ARTISTS) },
                         )
@@ -502,24 +502,19 @@ fun LibraryAllScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = "Your Songs",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = CodaPalette.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${tracks.size} tracks in library",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                color = CodaPalette.TextSecondary,
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = "Your Songs",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = CodaPalette.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                        )
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -615,7 +610,7 @@ fun LibraryAllScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = "Browse all ${tracks.size} songs",
+                                    text = "All ${tracks.size} songs",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = CodaPalette.TextPrimary,
                                 )
