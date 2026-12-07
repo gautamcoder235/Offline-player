@@ -57,6 +57,7 @@ class SettingsRepository @Inject constructor(
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val ALBUM_AWARE_CROSSFADE = booleanPreferencesKey("album_aware_crossfade")
         val LISTEN_TOGETHER_BROKER_URL = stringPreferencesKey("listen_together_broker_url")
+        val LISTEN_TOGETHER_DISPLAY_NAME = stringPreferencesKey("listen_together_display_name")
     }
 
     private val safeData: Flow<Preferences> = dataStore.data.catch { exception ->
@@ -80,6 +81,7 @@ class SettingsRepository @Inject constructor(
             crossfadeDurationSec = (prefs[Keys.CROSSFADE_SEC] ?: 0f).coerceIn(0f, 12f),
             albumAwareCrossfade = prefs[Keys.ALBUM_AWARE_CROSSFADE] ?: true,
             listenTogetherBrokerUrl = prefs[Keys.LISTEN_TOGETHER_BROKER_URL] ?: "",
+            listenTogetherDisplayName = prefs[Keys.LISTEN_TOGETHER_DISPLAY_NAME] ?: "",
         )
     }
 
@@ -145,6 +147,7 @@ class SettingsRepository @Inject constructor(
                 crossfadeDurationSec = prefs[Keys.CROSSFADE_SEC] ?: 0f,
                 albumAwareCrossfade = prefs[Keys.ALBUM_AWARE_CROSSFADE] ?: true,
                 listenTogetherBrokerUrl = prefs[Keys.LISTEN_TOGETHER_BROKER_URL] ?: "",
+                listenTogetherDisplayName = prefs[Keys.LISTEN_TOGETHER_DISPLAY_NAME] ?: "",
             )
             val updated = transform(current)
             prefs[Keys.MUSIC_DIRECTORIES_JSON] = json.encodeToString(updated.musicDirectories.distinct())
@@ -159,11 +162,21 @@ class SettingsRepository @Inject constructor(
             } else {
                 prefs.remove(Keys.LISTEN_TOGETHER_BROKER_URL)
             }
+            val cleanDisplayName = updated.listenTogetherDisplayName.trim().take(24)
+            if (cleanDisplayName.isNotEmpty()) {
+                prefs[Keys.LISTEN_TOGETHER_DISPLAY_NAME] = cleanDisplayName
+            } else {
+                prefs.remove(Keys.LISTEN_TOGETHER_DISPLAY_NAME)
+            }
         }
     }
 
     suspend fun setListenTogetherBrokerUrl(url: String) {
         updateAppSettings { it.copy(listenTogetherBrokerUrl = url.trim()) }
+    }
+
+    suspend fun setListenTogetherDisplayName(displayName: String) {
+        updateAppSettings { it.copy(listenTogetherDisplayName = displayName.trim().take(24)) }
     }
 
     suspend fun addMusicDirectory(uriString: String) {

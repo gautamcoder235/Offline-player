@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -226,6 +227,18 @@ fun OnlineSearchScreen(
     val openListenTogetherCallback = remember(onOpenListenTogether) {
         onOpenListenTogether ?: { localListenTogetherOpen = true }
     }
+    val onAddOnlineToRoomQueueCallback = remember(playerViewModel) {
+        { track: OnlineTrackResult ->
+            playerViewModel.addOnlineTrackToRoomQueue(track)
+            Unit
+        }
+    }
+    val onAddLibraryToRoomQueueCallback = remember(playerViewModel) {
+        { track: Track ->
+            playerViewModel.addTrackToRoomQueue(track)
+            Unit
+        }
+    }
 
     OnlineSearchScreenContent(
         searchQuery = searchQuery,
@@ -258,6 +271,8 @@ fun OnlineSearchScreen(
         onPlayLibraryTrack = onPlayLibraryTrackCallback,
         listenTogetherState = listenTogetherState,
         onOpenListenTogether = openListenTogetherCallback,
+        onAddOnlineToRoomQueue = onAddOnlineToRoomQueueCallback,
+        onAddLibraryToRoomQueue = onAddLibraryToRoomQueueCallback,
         modifier = modifier,
     )
 
@@ -303,6 +318,8 @@ fun OnlineSearchScreenContent(
     onShuffleForYou: () -> Unit = {},
     listenTogetherState: ListenTogetherUiState = ListenTogetherUiState(),
     onOpenListenTogether: () -> Unit = {},
+    onAddOnlineToRoomQueue: ((OnlineTrackResult) -> Unit)? = null,
+    onAddLibraryToRoomQueue: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalCodaColors.current
@@ -804,6 +821,8 @@ fun OnlineSearchScreenContent(
                                                 track = track,
                                                 isPlayingThis = isPlayingThis,
                                                 accentColor = accentColor,
+                                                showRoomQueueAction = listenTogetherState.isActive && onAddLibraryToRoomQueue != null,
+                                                onAddToRoomQueue = { onAddLibraryToRoomQueue?.invoke(track) },
                                                 onPlay = {
                                                     onPlayLibraryTrack?.invoke(track, matchingLibraryTracks)
                                                 },
@@ -866,6 +885,8 @@ fun OnlineSearchScreenContent(
                                                 inLibrary = inLib,
                                                 downloadState = dlState,
                                                 accentColor = accentColor,
+                                                showRoomQueueAction = listenTogetherState.isActive && onAddOnlineToRoomQueue != null,
+                                                onAddToRoomQueue = { onAddOnlineToRoomQueue?.invoke(track) },
                                                 onPlayOnlineTrack = onPlayOnlineTrack,
                                                 onToggleSelection = onToggleSelection,
                                                 onDownload = onDownloadTrack,
@@ -1042,6 +1063,8 @@ private fun LibrarySearchResultCard(
     track: Track,
     isPlayingThis: Boolean,
     accentColor: Color,
+    showRoomQueueAction: Boolean = false,
+    onAddToRoomQueue: () -> Unit = {},
     onPlay: () -> Unit,
 ) {
     Row(
@@ -1106,6 +1129,20 @@ private fun LibrarySearchResultCard(
             )
         }
 
+        if (showRoomQueueAction) {
+            IconButton(
+                onClick = onAddToRoomQueue,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = "Add to room queue",
+                    tint = accentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
         IconButton(
             onClick = onPlay,
             modifier = Modifier.size(44.dp),
@@ -1130,6 +1167,8 @@ private fun OnlineTrackResultCard(
     inLibrary: Boolean,
     downloadState: DownloadTaskState?,
     accentColor: Color,
+    showRoomQueueAction: Boolean = false,
+    onAddToRoomQueue: () -> Unit = {},
     onPlayOnlineTrack: (OnlineTrackResult) -> Unit,
     onToggleSelection: (String) -> Unit,
     onDownload: (OnlineTrackResult) -> Unit,
@@ -1244,8 +1283,21 @@ private fun OnlineTrackResultCard(
             )
         }
 
-        // Play & Download Touch Buttons (44dp+ targets with clean spacing)
+        // Play, Room Queue & Download Touch Buttons (44dp+ targets with clean spacing)
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (showRoomQueueAction) {
+                IconButton(
+                    onClick = onAddToRoomQueue,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlaylistAdd,
+                        contentDescription = "Add to room queue",
+                        tint = accentColor,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+            }
             IconButton(
                 onClick = onPlayClick,
                 modifier = Modifier.size(44.dp),

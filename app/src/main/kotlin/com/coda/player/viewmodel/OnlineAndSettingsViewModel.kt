@@ -762,6 +762,12 @@ class OnlineAndSettingsViewModel(
         }
     }
 
+    fun setListenTogetherDisplayName(displayName: String) {
+        viewModelScope.launch(ioDispatcher) {
+            settingsRepository.setListenTogetherDisplayName(displayName)
+        }
+    }
+
     fun fetchMissingArtwork() {
         val cur = _batchMetadataState.value
         if (cur.isFetchingArtwork || cur.isFetchingLyrics) return

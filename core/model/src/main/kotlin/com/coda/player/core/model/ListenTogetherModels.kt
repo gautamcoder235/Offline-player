@@ -27,6 +27,57 @@ enum class ListenTogetherConnectionState {
 }
 
 /**
+ * Collaborative playback / queue command sent by participants to the room host.
+ */
+@Serializable
+enum class ListenTogetherCommandAction {
+    PLAY,
+    PAUSE,
+    TOGGLE_PLAY_PAUSE,
+    SEEK,
+    NEXT,
+    PREVIOUS,
+    SET_SPEED,
+    ADD_TO_QUEUE,
+}
+
+/**
+ * Connected peer metadata inside a Listen Together room.
+ */
+@Serializable
+data class ListenTogetherPeerInfo(
+    val peerId: String,
+    val displayName: String = "",
+    val isHost: Boolean = false,
+    val lastSeenAtMs: Long = 0L,
+    val rttMs: Long? = null,
+)
+
+/**
+ * Pending host-handoff ("Pass the Aux") request from a participant.
+ */
+@Serializable
+data class PassAuxRequest(
+    val peerId: String,
+    val displayName: String,
+    val requestedAtMs: Long,
+)
+
+/**
+ * Floating emoji reaction or short chat message attached to a playback timestamp.
+ */
+@Serializable
+data class ListenTogetherReactionItem(
+    val id: String,
+    val peerId: String,
+    val displayName: String,
+    val emoji: String,
+    val message: String = "",
+    val trackPositionMs: Long = 0L,
+    val sentAtMs: Long = 0L,
+)
+
+/**
  * Lightweight track metadata synced across Listen Together peers (never raw audio bytes).
  */
 @Serializable
@@ -52,6 +103,8 @@ data class SyncedQueueItem(
     val previewUrl: String? = null,
     val artworkUrl: String? = null,
     val durationMs: Long = 0L,
+    val addedByPeerId: String? = null,
+    val addedByName: String? = null,
 )
 
 /**
@@ -61,12 +114,18 @@ data class SyncedQueueItem(
 data class ListenTogetherStatePayload(
     val seq: Long,
     val hostId: String,
+    val hostName: String = "",
     val track: SyncedTrackInfo? = null,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val sentAtEpochMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
     val queue: List<SyncedQueueItem> = emptyList(),
+    val allowGuestControl: Boolean = false,
+    val isRoomLocked: Boolean = false,
+    val peers: List<ListenTogetherPeerInfo> = emptyList(),
+    val skipVotes: List<String> = emptyList(),
+    val kickedPeerIds: List<String> = emptyList(),
 )
 
 /**
@@ -84,6 +143,7 @@ sealed interface ListenTogetherWireMessage {
     @SerialName("ping")
     data class Ping(
         val peerId: String,
+        val displayName: String = "",
         val pingId: String,
         val clientSentAtMs: Long,
     ) : ListenTogetherWireMessage
@@ -102,6 +162,7 @@ sealed interface ListenTogetherWireMessage {
     @SerialName("join")
     data class Join(
         val peerId: String,
+        val displayName: String = "",
         val sentAtMs: Long,
     ) : ListenTogetherWireMessage
 
@@ -112,13 +173,96 @@ sealed interface ListenTogetherWireMessage {
         val isHost: Boolean = false,
         val sentAtMs: Long,
     ) : ListenTogetherWireMessage
+
+    @Serializable
+    @SerialName("control")
+    data class ControlCommand(
+        val peerId: String,
+        val displayName: String = "",
+        val action: ListenTogetherCommandAction,
+        val positionMs: Long? = null,
+        val speed: Float? = null,
+        val queueItem: SyncedQueueItem? = null,
+        val sentAtMs: Long = 0L,
+    ) : ListenTogetherWireMessage
+
+    @Serializable
+    @SerialName("vote_skip")
+    data class VoteSkip(
+        val peerId: String,
+        val displayName: String = "",
+        val isVoting: Boolean = true,
+        val sentAtMs: Long = 0L,
+    ) : ListenTogetherWireMessage
+
+    @Serializable
+    @SerialName("pass_aux_req")
+    data class PassAuxRequestMessage(
+        val peerId: String,
+        val displayName: String = "",
+        val sentAtMs: Long = 0L,
+    ) : ListenTogetherWireMessage
+
+    @Serializable
+    @SerialName("host_transfer")
+    data class HostTransfer(
+        val previousHostId: String,
+        val newHostId: String,
+        val newHostName: String = "",
+        val sentAtMs: Long = 0L,
+    ) : ListenTogetherWireMessage
+
+    @Serializable
+    @SerialName("kick")
+    data class KickPeer(
+        val hostId: String,
+        val targetPeerId: String,
+        val reason: String = "Removed from room by host",
+        val sentAtMs: Long = 0L,
+    ) : ListenTogetherWireMessage
+
+    @Serializable
+    @SerialName("reaction")
+    data class Reaction(
+        val id: String,
+        val peerId: String,
+        val displayName: String = "",
+        val emoji: String,
+        val message: String = "",
+        val trackPositionMs: Long = 0L,
+        val sentAtMs: Long = 0L,
+    ) : ListenTogetherWireMessage
+
+    @Serializable
+    @SerialName("track_unavailable")
+    data class TrackUnavailable(
+        val peerId: String,
+        val displayName: String = "",
+        val trackTitle: String,
+        val reason: String = "",
+        val sentAtMs: Long = 0L,
+    ) : ListenTogetherWireMessage
 }
+
+/**
+ * Warning surfaced when a synced/queued track cannot be played on host or guest devices.
+ */
+@Serializable
+data class ListenTogetherTrackWarning(
+    val trackTitle: String,
+    val message: String,
+    val listenerName: String = "",
+    val reportedAtMs: Long = 0L,
+)
 
 /**
  * UI state surfaced to PlayerBar, TheaterView, ListenTogetherSheet, and SettingsScreen.
  */
 @Serializable
 data class ListenTogetherUiState(
+    val peerId: String = "",
+    val hostId: String = "",
+    val displayName: String = "",
     val role: ListenTogetherRole = ListenTogetherRole.NONE,
     val connectionState: ListenTogetherConnectionState = ListenTogetherConnectionState.DISCONNECTED,
     val roomCode: String = "",
@@ -129,6 +273,18 @@ data class ListenTogetherUiState(
     val clockOffsetMs: Long = 0L,
     val lastDriftMs: Long? = null,
     val isSpeedNudging: Boolean = false,
+    val allowGuestControl: Boolean = false,
+    val isRoomLocked: Boolean = false,
+    val isHostReconnecting: Boolean = false,
+    val peers: List<ListenTogetherPeerInfo> = emptyList(),
+    val kickedPeerIds: Set<String> = emptySet(),
+    val skipVotes: Set<String> = emptySet(),
+    val requiredSkipVotes: Int = 1,
+    val hasVotedSkip: Boolean = false,
+    val pendingAuxRequests: List<PassAuxRequest> = emptyList(),
+    val hasRequestedAux: Boolean = false,
+    val reactions: List<ListenTogetherReactionItem> = emptyList(),
+    val trackWarning: ListenTogetherTrackWarning? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
 ) {

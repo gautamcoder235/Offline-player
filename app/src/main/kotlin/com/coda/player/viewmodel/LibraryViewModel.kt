@@ -111,9 +111,31 @@ class LibraryViewModel @Inject constructor(
     private val playbackController: PlaybackController,
     private val playHistoryDao: PlayHistoryDao,
     private val settingsRepository: SettingsRepository,
+    private val listenTogetherCoordinator: ListenTogetherCoordinator?,
 ) : ViewModel() {
 
+    constructor(
+        libraryRepository: LibraryRepository,
+        playlistRepository: PlaylistRepository,
+        playbackController: PlaybackController,
+        playHistoryDao: PlayHistoryDao,
+        settingsRepository: SettingsRepository,
+    ) : this(
+        libraryRepository = libraryRepository,
+        playlistRepository = playlistRepository,
+        playbackController = playbackController,
+        playHistoryDao = playHistoryDao,
+        settingsRepository = settingsRepository,
+        listenTogetherCoordinator = null,
+    )
+
     val tracks: StateFlow<List<Track>> = libraryRepository.tracks
+
+    val isListenTogetherActive: StateFlow<Boolean> =
+        listenTogetherCoordinator?.uiState
+            ?.map { it.isActive }
+            ?.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+            ?: MutableStateFlow(false).asStateFlow()
 
     val isScanning: StateFlow<Boolean> = libraryRepository.isScanning
 
@@ -865,6 +887,7 @@ class LibraryViewModel @Inject constructor(
     fun enqueueAdd(tracksToAdd: List<Track>) {
         if (tracksToAdd.isEmpty()) return
         playbackController.enqueueAdd(tracksToAdd)
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
         emitToast(
             title = "Added to Queue",
             subtitle = if (tracksToAdd.size == 1) {
@@ -876,9 +899,20 @@ class LibraryViewModel @Inject constructor(
         )
     }
 
+    fun addToRoomQueue(track: Track) {
+        if (listenTogetherCoordinator?.addTrackToRoomQueue(track) == true) {
+            emitToast(
+                title = "Added to Room Queue",
+                subtitle = track.title,
+                coverArt = track.coverArt,
+            )
+        }
+    }
+
     fun enqueueNext(tracksToPlayNext: List<Track>) {
         if (tracksToPlayNext.isEmpty()) return
         playbackController.enqueueNext(tracksToPlayNext)
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
         emitToast(
             title = "Playing Next",
             subtitle = if (tracksToPlayNext.size == 1) {

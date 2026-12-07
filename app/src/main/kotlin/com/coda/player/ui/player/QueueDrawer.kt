@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -79,6 +80,7 @@ fun QueueDrawer(
     if (!isOpen) return
     val queueState by viewModel.queueState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val listenTogetherState by viewModel.listenTogetherState.collectAsStateWithLifecycle()
     val colors = LocalCodaColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -95,11 +97,13 @@ fun QueueDrawer(
         QueueDrawerContent(
             queueState = queueState,
             isPlaying = playbackState.isPlaying,
+            isListenTogetherActive = listenTogetherState.isActive,
             onPlayQueueTrack = { viewModel.playQueueTrack(it) },
             onPlayContextTrack = { track ->
                 viewModel.playTrack(track, queueState.contextQueue)
             },
             onAddToQueue = { track -> viewModel.enqueueAdd(listOf(track)) },
+            onAddToRoomQueue = { track -> viewModel.addTrackToRoomQueue(track) },
             onReorderQueue = { from, to -> viewModel.reorderUserQueue(from, to) },
             onRemoveFromQueue = { queueId -> viewModel.removeFromQueue(queueId) },
             onClearQueue = { viewModel.clearUserQueue() },
@@ -115,9 +119,11 @@ fun QueueDrawer(
 fun QueueDrawerContent(
     queueState: QueueUiState,
     isPlaying: Boolean,
+    isListenTogetherActive: Boolean = false,
     onPlayQueueTrack: (Int) -> Unit,
     onPlayContextTrack: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
+    onAddToRoomQueue: (Track) -> Unit = {},
     onReorderQueue: (Int, Int) -> Unit,
     onRemoveFromQueue: (String) -> Unit,
     onClearQueue: () -> Unit,
@@ -543,6 +549,19 @@ fun QueueDrawerContent(
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = CodaMinimalTextMuted,
                         )
+                        if (isListenTogetherActive) {
+                            IconButton(
+                                onClick = { onAddToRoomQueue(track) },
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Podcasts,
+                                    contentDescription = "Add to room queue",
+                                    tint = accentColor,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = { onAddToQueue(track) },
                             modifier = Modifier.size(40.dp),

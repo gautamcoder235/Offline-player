@@ -13,6 +13,8 @@ import com.coda.player.core.library.PlaylistRepository
 import com.coda.player.core.model.AudioOutputDevice
 import com.coda.player.core.model.EqualizerPreset
 import com.coda.player.core.model.EqualizerState
+import com.coda.player.core.model.ListenTogetherCommandAction
+import com.coda.player.core.model.ListenTogetherReactionItem
 import com.coda.player.core.model.ListenTogetherUiState
 import com.coda.player.core.model.LyricsDocument
 import com.coda.player.core.model.OnlineTrackResult
@@ -25,6 +27,7 @@ import com.coda.player.core.model.VisualizerFrame
 import com.coda.player.core.online.LrcParser
 import com.coda.player.core.online.LyricsRepository
 import com.coda.player.core.online.OnlineSearchRepository
+import com.coda.player.core.online.listentogether.ListenTogetherCrypto
 import com.coda.player.core.ui.palette.ArtworkPaletteExtractor
 import com.coda.player.core.ui.palette.ExtractedArtworkPalette
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -32,9 +35,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -91,6 +97,15 @@ class PlayerViewModel(
     val equalizerState: StateFlow<EqualizerState> = playbackController.equalizerState
     val listenTogetherState: StateFlow<ListenTogetherUiState> =
         listenTogetherCoordinator?.uiState ?: MutableStateFlow(ListenTogetherUiState()).asStateFlow()
+    val listenTogetherReactionEvents: SharedFlow<ListenTogetherReactionItem> =
+        listenTogetherCoordinator?.reactionEvents ?: MutableSharedFlow<ListenTogetherReactionItem>().asSharedFlow()
+    val listenTogetherStatusToastEvents: SharedFlow<String> =
+        listenTogetherCoordinator?.statusToastEvents ?: MutableSharedFlow<String>().asSharedFlow()
+
+    private val _pendingListenTogetherInvite =
+        MutableStateFlow<ListenTogetherCrypto.DeepLinkInvite?>(null)
+    val pendingListenTogetherInvite: StateFlow<ListenTogetherCrypto.DeepLinkInvite?> =
+        _pendingListenTogetherInvite.asStateFlow()
 
     val sleepTimerRemainingMs: StateFlow<Long?> = playbackController.sleepTimerController.state
         .map { state: SleepTimerState -> state.remainingSec?.let { it * 1000L } }
@@ -231,26 +246,41 @@ class PlayerViewModel(
     }
 
     fun play() {
+        if (listenTogetherCoordinator?.interceptGuestControl(ListenTogetherCommandAction.PLAY) == true) {
+            return
+        }
         playbackController.play()
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
 
     fun pause() {
+        if (listenTogetherCoordinator?.interceptGuestControl(ListenTogetherCommandAction.PAUSE) == true) {
+            return
+        }
         playbackController.pause()
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
 
     fun togglePlayPause() {
+        if (listenTogetherCoordinator?.interceptGuestControl(ListenTogetherCommandAction.TOGGLE_PLAY_PAUSE) == true) {
+            return
+        }
         playbackController.togglePlayPause()
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
 
     fun next() {
+        if (listenTogetherCoordinator?.interceptGuestControl(ListenTogetherCommandAction.NEXT) == true) {
+            return
+        }
         playbackController.next()
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
 
     fun previous() {
+        if (listenTogetherCoordinator?.interceptGuestControl(ListenTogetherCommandAction.PREVIOUS) == true) {
+            return
+        }
         playbackController.previous()
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
@@ -272,6 +302,13 @@ class PlayerViewModel(
     }
 
     fun seekTo(positionMs: Long) {
+        if (listenTogetherCoordinator?.interceptGuestControl(
+                ListenTogetherCommandAction.SEEK,
+                positionMs = positionMs,
+            ) == true
+        ) {
+            return
+        }
         playbackController.seekTo(positionMs)
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
         val currentTrack = playbackState.value.currentTrack
@@ -297,6 +334,13 @@ class PlayerViewModel(
     fun cycleRepeat() = playbackController.cycleRepeat()
 
     fun setPlaybackSpeed(speed: Float) {
+        if (listenTogetherCoordinator?.interceptGuestControl(
+                ListenTogetherCommandAction.SET_SPEED,
+                speed = speed,
+            ) == true
+        ) {
+            return
+        }
         playbackController.setPlaybackSpeed(speed)
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
@@ -311,6 +355,64 @@ class PlayerViewModel(
         listenTogetherCoordinator?.leaveRoom()
     }
 
+    fun setListenTogetherDisplayName(displayName: String) {
+        listenTogetherCoordinator?.setDisplayName(displayName)
+    }
+
+    fun setAllowGuestControl(allow: Boolean) {
+        listenTogetherCoordinator?.setAllowGuestControl(allow)
+    }
+
+    fun setListenTogetherRoomLocked(locked: Boolean) {
+        listenTogetherCoordinator?.setRoomLocked(locked)
+    }
+
+    fun kickListenTogetherPeer(peerId: String) {
+        listenTogetherCoordinator?.kickPeer(peerId)
+    }
+
+    fun voteListenTogetherSkip(): Boolean =
+        listenTogetherCoordinator?.voteSkip() ?: false
+
+    fun requestPassAux(): Boolean =
+        listenTogetherCoordinator?.requestPassAux() ?: false
+
+    fun approvePassAux(peerId: String): Boolean =
+        listenTogetherCoordinator?.approvePassAux(peerId) ?: false
+
+    fun declinePassAux(peerId: String) {
+        listenTogetherCoordinator?.declinePassAux(peerId)
+    }
+
+    fun passHostToPeer(peerId: String): Boolean =
+        listenTogetherCoordinator?.passHostToPeer(peerId) ?: false
+
+    fun sendListenTogetherReaction(emoji: String, message: String = ""): Boolean =
+        listenTogetherCoordinator?.sendReaction(emoji = emoji, message = message) ?: false
+
+    fun addTrackToRoomQueue(track: Track): Boolean =
+        listenTogetherCoordinator?.addTrackToRoomQueue(track) ?: false
+
+    fun addOnlineTrackToRoomQueue(track: OnlineTrackResult): Boolean =
+        listenTogetherCoordinator?.addOnlineTrackToRoomQueue(track) ?: false
+
+    fun dismissListenTogetherTrackWarning() {
+        listenTogetherCoordinator?.dismissTrackWarning()
+    }
+
+    fun handleListenTogetherDeepLink(rawUri: String): Boolean {
+        val invite = ListenTogetherCrypto.parseDeepLink(rawUri) ?: return false
+        _pendingListenTogetherInvite.value = invite
+        if (invite.pin.isNotBlank()) {
+            joinListenTogetherRoom(invite.roomCode, invite.pin)
+        }
+        return true
+    }
+
+    fun consumePendingListenTogetherInvite() {
+        _pendingListenTogetherInvite.value = null
+    }
+
     fun restoreLastTrackIfNeeded(tracks: List<Track>) =
         playbackController.restoreLastTrackIfNeeded(tracks)
 
@@ -319,15 +421,30 @@ class PlayerViewModel(
         return playbackController.playFreshRandom(candidates)
     }
 
-    fun enqueueNext(tracks: List<Track>) = playbackController.enqueueNext(tracks)
+    fun enqueueNext(tracks: List<Track>) {
+        playbackController.enqueueNext(tracks)
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
+    }
 
-    fun enqueueAdd(tracks: List<Track>) = playbackController.enqueueAdd(tracks)
+    fun enqueueAdd(tracks: List<Track>) {
+        playbackController.enqueueAdd(tracks)
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
+    }
 
-    fun reorderUserQueue(from: Int, to: Int) = playbackController.reorderUserQueue(from, to)
+    fun reorderUserQueue(from: Int, to: Int) {
+        playbackController.reorderUserQueue(from, to)
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
+    }
 
-    fun removeFromQueue(queueId: String) = playbackController.removeFromQueue(queueId)
+    fun removeFromQueue(queueId: String) {
+        playbackController.removeFromQueue(queueId)
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
+    }
 
-    fun clearUserQueue() = playbackController.clearUserQueue()
+    fun clearUserQueue() {
+        playbackController.clearUserQueue()
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
+    }
 
     fun setEqualizerBandGain(bandIndex: Int, gainDb: Float) =
         playbackController.setEqualizerBandGain(bandIndex, gainDb)

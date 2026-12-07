@@ -56,6 +56,8 @@ interface ListenTogetherTransport {
     fun publish(payload: ByteArray): Boolean
 
     fun disconnect()
+
+    fun reconnectNow() {}
 }
 
 /**
@@ -91,6 +93,9 @@ class MqttWebSocketTransport(
     private var activeTopic: String = ""
 
     @Volatile
+    private var activeCustomBrokerUrl: String? = null
+
+    @Volatile
     private var activeWebSocket: WebSocket? = null
 
     @Volatile
@@ -111,6 +116,7 @@ class MqttWebSocketTransport(
 
         val gen = generation.incrementAndGet()
         activeTopic = cleanTopic
+        activeCustomBrokerUrl = customBrokerUrl
         isSubAcked = false
         connectionJob?.cancel()
         closeActiveSocket("Restarting session")
@@ -134,9 +140,17 @@ class MqttWebSocketTransport(
         return runCatching { ws.send(frame.toByteString()) }.getOrDefault(false)
     }
 
+    override fun reconnectNow() {
+        val topic = activeTopic
+        if (topic.isNotEmpty()) {
+            connect(topic = topic, customBrokerUrl = activeCustomBrokerUrl)
+        }
+    }
+
     override fun disconnect() {
         generation.incrementAndGet()
         activeTopic = ""
+        activeCustomBrokerUrl = null
         isSubAcked = false
         connectionJob?.cancel()
         connectionJob = null

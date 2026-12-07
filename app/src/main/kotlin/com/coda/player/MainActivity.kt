@@ -72,6 +72,14 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(UnstableApi::class)
     private fun handleIncomingIntent(intent: Intent?) {
+        val uri = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW &&
+            uri != null &&
+            uri.scheme.equals("coda", ignoreCase = true)
+        ) {
+            playerViewModel.handleListenTogetherDeepLink(uri.toString())
+            return
+        }
         val uris = IntentAudioExtractor.extractAudioUris(intent)
         if (uris.isNotEmpty()) {
             libraryViewModel.importExternalAudioBatch(uris, autoPlayFirst = true)

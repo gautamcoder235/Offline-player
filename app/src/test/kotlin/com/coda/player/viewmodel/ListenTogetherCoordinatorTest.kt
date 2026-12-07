@@ -5,11 +5,14 @@ import com.coda.player.core.audio.PlaybackController
 import com.coda.player.core.database.SettingsRepository
 import com.coda.player.core.library.LibraryRepository
 import com.coda.player.core.model.AppSettings
+import com.coda.player.core.model.ListenTogetherCommandAction
 import com.coda.player.core.model.ListenTogetherRole
 import com.coda.player.core.model.ListenTogetherStatePayload
+import com.coda.player.core.model.ListenTogetherWireMessage
 import com.coda.player.core.model.OnlineTrackResult
 import com.coda.player.core.model.PlaybackUiState
 import com.coda.player.core.model.QueueUiState
+import com.coda.player.core.model.SyncedQueueItem
 import com.coda.player.core.model.SyncedTrackInfo
 import com.coda.player.core.model.Track
 import com.coda.player.core.online.OnlineSearchRepository
@@ -26,6 +29,7 @@ import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -279,6 +283,224 @@ class ListenTogetherCoordinatorTest {
             }
         } finally {
             env.coordinator.leaveRoom()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun guestControlCommandsAddToRoomQueueAndNextTrackPrefetch_workCleanly() = runTest {
+        val nowMs = 30_000L
+        val env = createCoordinatorEnv(localTracks = emptyList(), nowMsProvider = { nowMs })
+        coEvery {
+            env.onlineRepo.resolveFullStreamUrl(match { it.trackName == "Next Horizon" })
+        } returns Result.success("https://cdn.example.com/next_horizon.m4a")
+
+        // 1. Host accepts guest control & shared queue addition
+        env.coordinator.hostRoom()
+        try {
+            runCurrent()
+            env.coordinator.setAllowGuestControl(true)
+            runCurrent()
+
+            env.coordinator.handleHostControlCommand(
+                ListenTogetherWireMessage.ControlCommand(
+                    peerId = "guest_1",
+                    displayName = "Alex",
+                    action = ListenTogetherCommandAction.PAUSE,
+                    sentAtMs = nowMs,
+                ),
+            )
+            verify(exactly = 1) { env.playbackController.pause() }
+
+            env.coordinator.handleHostControlCommand(
+                ListenTogetherWireMessage.ControlCommand(
+                    peerId = "guest_1",
+                    displayName = "Alex",
+                    action = ListenTogetherCommandAction.ADD_TO_QUEUE,
+                    queueItem = SyncedQueueItem(
+                        title = "Next Horizon",
+                        artist = "Metric",
+                        onlineId = "next_99",
+                        durationMs = 210_000L,
+                    ),
+                    sentAtMs = nowMs,
+                ),
+            )
+            runCurrent()
+            coVerify(atLeast = 1) {
+                env.onlineRepo.resolveFullStreamUrl(match { it.trackName == "Next Horizon" })
+            }
+            verify(exactly = 1) {
+                env.playbackController.enqueueAdd(match { it.singleOrNull()?.title == "Next Horizon" })
+            }
+        } finally {
+            env.coordinator.leaveRoom()
+            runCurrent()
+        }
+
+        // 2. Guest prefetches first upcoming queued track ~12s before current track ends
+        val envGuest = createCoordinatorEnv(localTracks = emptyList(), nowMsProvider = { nowMs })
+        coEvery {
+            envGuest.onlineRepo.resolveFullStreamUrl(match { it.trackName == "Upcoming Anthem" })
+        } returns Result.success("https://cdn.example.com/upcoming_anthem.m4a")
+
+        val activeTrack = Track(
+            id = "online_1",
+            filePath = "",
+            title = "Current Song",
+            artist = "Artist",
+            album = "Singles",
+            durationSec = 180.0,
+            isOnline = true,
+            streamUrl = "https://cdn.example.com/current.m4a",
+        )
+        envGuest.playbackState.value = PlaybackUiState(
+            currentTrack = activeTrack,
+            isPlaying = true,
+            isBuffering = false,
+            positionMs = 100_000L,
+            durationMs = 180_000L,
+        )
+        assertThat(envGuest.coordinator.joinRoom("CODA-PREF-1234")).isTrue()
+        try {
+            runCurrent()
+            envGuest.coordinator.applyIncomingHostState(
+                ListenTogetherStatePayload(
+                    seq = 5L,
+                    hostId = "remote_host",
+                    track = SyncedTrackInfo(title = "Current Song", artist = "Artist", onlineId = "1", durationMs = 180_000L),
+                    isPlaying = true,
+                    positionMs = 100_000L,
+                    sentAtEpochMs = nowMs,
+                    queue = listOf(
+                        SyncedQueueItem(
+                            title = "Upcoming Anthem",
+                            artist = "Stars",
+                            onlineId = "up_77",
+                            durationMs = 200_000L,
+                        ),
+                    ),
+                ),
+            )
+            runCurrent()
+            // Move into prefetch window (12s remaining)
+            envGuest.playbackState.value = envGuest.playbackState.value.copy(positionMs = 168_000L)
+            runCurrent()
+
+            coVerify(exactly = 1) {
+                envGuest.onlineRepo.resolveFullStreamUrl(match { it.trackName == "Upcoming Anthem" })
+            }
+        } finally {
+            envGuest.coordinator.leaveRoom()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun twoWayUnplayableTrackFeedback_notifiesGuestAndHostInsteadOfSilentFailure() = runTest {
+        val nowMs = 40_000L
+        val envGuest = createCoordinatorEnv(localTracks = emptyList(), nowMsProvider = { nowMs })
+        val guestToasts = ArrayList<String>()
+        val guestToastJob = launch { envGuest.coordinator.statusToastEvents.collect { guestToasts.add(it) } }
+        coEvery {
+            envGuest.onlineRepo.resolveFullStreamUrl(any())
+        } returns Result.failure(RuntimeException("No match"))
+
+        assertThat(envGuest.coordinator.joinRoom("CODA-UNAV-1234")).isTrue()
+        try {
+            runCurrent()
+            envGuest.coordinator.applyIncomingHostState(
+                ListenTogetherStatePayload(
+                    seq = 1L,
+                    hostId = "remote_host",
+                    track = SyncedTrackInfo(
+                        title = "AUD-20260101-WA0002.mp3",
+                        artist = "Unknown Artist",
+                        previewUrl = null,
+                        durationMs = 95_000L,
+                    ),
+                    isPlaying = true,
+                    positionMs = 5_000L,
+                    sentAtEpochMs = nowMs,
+                ),
+            )
+            runCurrent()
+
+            assertThat(envGuest.coordinator.uiState.value.trackWarning?.trackTitle)
+                .isEqualTo("AUD-20260101-WA0002.mp3")
+            assertThat(guestToasts.any { it.contains("AUD-20260101-WA0002.mp3") }).isTrue()
+            val publishedTrackUnavailable = envGuest.transport.publishedPayloads
+                .mapNotNull { encrypted ->
+                    val key = com.coda.player.core.online.listentogether.ListenTogetherCrypto
+                        .deriveAesKey("CODA-UNAV-1234")
+                    val topic = com.coda.player.core.online.listentogether.ListenTogetherCrypto
+                        .deriveTopicId("CODA-UNAV-1234")
+                        .toByteArray()
+                    runCatching {
+                        val raw = com.coda.player.core.online.listentogether.ListenTogetherCrypto
+                            .decrypt(key, encrypted, topic)
+                        kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                            .decodeFromString<ListenTogetherWireMessage>(String(raw))
+                    }.getOrNull()
+                }
+                .filterIsInstance<ListenTogetherWireMessage.TrackUnavailable>()
+            assertThat(publishedTrackUnavailable).hasSize(1)
+            assertThat(publishedTrackUnavailable.single().trackTitle).isEqualTo("AUD-20260101-WA0002.mp3")
+        } finally {
+            guestToastJob.cancel()
+            envGuest.coordinator.leaveRoom()
+            runCurrent()
+        }
+
+        // Host receiving TrackUnavailable from a guest surfaces toast & banner + warns on untagged local track
+        val envHost = createCoordinatorEnv(localTracks = emptyList(), nowMsProvider = { nowMs })
+        val hostToasts = ArrayList<String>()
+        val hostToastJob = launch { envHost.coordinator.statusToastEvents.collect { hostToasts.add(it) } }
+        coEvery {
+            envHost.onlineRepo.resolveFullStreamUrl(any())
+        } returns Result.failure(RuntimeException("No online stream"))
+
+        val roomCode = envHost.coordinator.hostRoom()
+        try {
+            runCurrent()
+            val key = com.coda.player.core.online.listentogether.ListenTogetherCrypto.deriveAesKey(roomCode)
+            val topic = com.coda.player.core.online.listentogether.ListenTogetherCrypto.deriveTopicId(roomCode)
+            val wireJson = kotlinx.serialization.json.Json.encodeToString(
+                ListenTogetherWireMessage.serializer(),
+                ListenTogetherWireMessage.TrackUnavailable(
+                    peerId = "guest_99",
+                    displayName = "Riya",
+                    trackTitle = "Rare Demo.flac",
+                    reason = "No local copy",
+                    sentAtMs = nowMs,
+                ),
+            )
+            val encrypted = com.coda.player.core.online.listentogether.ListenTogetherCrypto.encrypt(
+                key = key,
+                plaintext = wireJson.toByteArray(),
+                aad = topic.toByteArray(),
+            )
+            envHost.transport.incomingPayloads.tryEmit(encrypted)
+            runCurrent()
+            assertThat(hostToasts.any { it.contains("Rare Demo.flac") && it.contains("Riya") }).isTrue()
+            assertThat(envHost.coordinator.uiState.value.trackWarning?.listenerName).isEqualTo("Riya")
+
+            // Host queueing an untagged local-only track also surfaces pre-flight warning
+            val localOnly = Track(
+                id = "loc_raw",
+                filePath = "/storage/AUD-1234.mp3",
+                title = "AUD-1234.mp3",
+                artist = "Unknown Artist",
+                album = "",
+                durationSec = 60.0,
+                isOnline = false,
+            )
+            assertThat(envHost.coordinator.addTrackToRoomQueue(localOnly)).isTrue()
+            runCurrent()
+            assertThat(hostToasts.any { it.contains("offline song") && it.contains("AUD-1234.mp3") }).isTrue()
+        } finally {
+            hostToastJob.cancel()
+            envHost.coordinator.leaveRoom()
             runCurrent()
         }
     }

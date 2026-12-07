@@ -1,8 +1,10 @@
 package com.coda.player.core.online.listentogether
 
+import com.coda.player.core.model.ListenTogetherCommandAction
 import com.coda.player.core.model.ListenTogetherConnectionState
 import com.coda.player.core.model.ListenTogetherRole
 import com.coda.player.core.model.ListenTogetherStatePayload
+import com.coda.player.core.model.ListenTogetherWireMessage
 import com.coda.player.core.model.SyncedTrackInfo
 import com.coda.player.core.online.SsrfGuard
 import com.google.common.truth.Truth.assertThat
@@ -286,5 +288,151 @@ class ListenTogetherCoreTest {
         runCurrent()
         assertThat(hostSession.uiState.value.role).isEqualTo(ListenTogetherRole.NONE)
         assertThat(guestSession.uiState.value.role).isEqualTo(ListenTogetherRole.NONE)
+    }
+
+    @Test
+    fun deepLinkBuildAndParse_supportsPathQueryAndPin() {
+        val plainLink = ListenTogetherCrypto.buildDeepLink("codaab12cd34")
+        assertThat(plainLink).isEqualTo("coda://join/CODA-AB12-CD34")
+        assertThat(ListenTogetherCrypto.parseDeepLink(plainLink))
+            .isEqualTo(ListenTogetherCrypto.DeepLinkInvite("CODA-AB12-CD34", ""))
+
+        val pinLink = ListenTogetherCrypto.buildDeepLink("CODA-AB12-CD34", pin = "7890", includePin = true)
+        assertThat(pinLink).isEqualTo("coda://join/CODA-AB12-CD34?pin=7890")
+        assertThat(ListenTogetherCrypto.parseDeepLink(pinLink))
+            .isEqualTo(ListenTogetherCrypto.DeepLinkInvite("CODA-AB12-CD34", "7890"))
+
+        assertThat(ListenTogetherCrypto.parseDeepLink("coda://join?code=AB12CD34&pin=99"))
+            .isEqualTo(ListenTogetherCrypto.DeepLinkInvite("CODA-AB12-CD34", "99"))
+        assertThat(ListenTogetherCrypto.parseDeepLink("https://evil.example/join/CODA-AB12-CD34")).isNull()
+    }
+
+    @Test
+    fun sessionManager_collaborativeControlsPassAuxVoteSkipKickLockAndReactions() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val bus = MutableSharedFlow<Pair<String, ByteArray>>(extraBufferCapacity = 64)
+        var nowMs = 50_000L
+
+        class LoopbackTransport(val id: String) : ListenTogetherTransport {
+            override val connectionState = MutableStateFlow<TransportConnectionEvent>(TransportConnectionEvent.Disconnected)
+            override val incomingPayloads = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
+            var currentTopic: String = ""
+
+            override fun connect(topic: String, customBrokerUrl: String?) {
+                currentTopic = topic
+                connectionState.value = TransportConnectionEvent.Connected("wss://broker.emqx.io:8084/mqtt")
+            }
+
+            override fun publish(payload: ByteArray): Boolean {
+                if (currentTopic.isEmpty()) return false
+                bus.tryEmit(id to payload)
+                return true
+            }
+
+            override fun disconnect() {
+                currentTopic = ""
+                connectionState.value = TransportConnectionEvent.Disconnected
+            }
+        }
+
+        val tHost = LoopbackTransport("host")
+        val tGuest1 = LoopbackTransport("g1")
+        val tGuest2 = LoopbackTransport("g2")
+        val host = ListenTogetherSessionManager(tHost, ioDispatcher = dispatcher, timeProviderMs = { nowMs })
+        val guest1 = ListenTogetherSessionManager(tGuest1, ioDispatcher = dispatcher, timeProviderMs = { nowMs })
+        val guest2 = ListenTogetherSessionManager(tGuest2, ioDispatcher = dispatcher, timeProviderMs = { nowMs })
+
+        val relayJob = launch {
+            bus.collect { (sender, payload) ->
+                if (sender != "host" && tHost.currentTopic.isNotEmpty()) tHost.incomingPayloads.tryEmit(payload)
+                if (sender != "g1" && tGuest1.currentTopic.isNotEmpty()) tGuest1.incomingPayloads.tryEmit(payload)
+                if (sender != "g2" && tGuest2.currentTopic.isNotEmpty()) tGuest2.incomingPayloads.tryEmit(payload)
+            }
+        }
+        val skipTriggered = ArrayList<Unit>()
+        val skipJob = launch { host.skipVoteThresholdEvents.collect { skipTriggered.add(it) } }
+
+        try {
+            host.setDisplayName("DJ Gautam")
+            guest1.setDisplayName("Alex")
+            guest2.setDisplayName("Sam")
+            host.registerHostStateProvider {
+                ListenTogetherStatePayload(
+                    seq = 0L,
+                    hostId = host.localPeerId,
+                    track = SyncedTrackInfo(title = "Alive", artist = "Empire", durationMs = 200_000L),
+                    isPlaying = true,
+                    positionMs = 10_000L,
+                )
+            }
+
+            val code = host.hostRoom(roomCodeOverride = "CODA-COLL-AB12")
+            runCurrent()
+            assertThat(guest1.joinRoom(code)).isTrue()
+            assertThat(guest2.joinRoom(code)).isTrue()
+            runCurrent()
+
+            assertThat(host.uiState.value.listenerCount).isEqualTo(2)
+            assertThat(guest1.uiState.value.peers.map { it.displayName })
+                .containsExactly("DJ Gautam", "Alex", "Sam")
+
+            // Guest control disallowed initially, enabled when Host flips toggle
+            assertThat(guest1.sendControlCommand(ListenTogetherCommandAction.PAUSE)).isFalse()
+            host.setAllowGuestControl(true)
+            runCurrent()
+            assertThat(guest1.uiState.value.allowGuestControl).isTrue()
+            assertThat(guest1.sendControlCommand(ListenTogetherCommandAction.PAUSE)).isTrue()
+
+            // Reactions broadcast & deduplicate cleanly
+            assertThat(guest1.sendReaction("🔥", "Drop hits!", trackPositionMs = 42_000L)).isTrue()
+            runCurrent()
+            assertThat(host.uiState.value.reactions.single().emoji).isEqualTo("🔥")
+            assertThat(guest2.uiState.value.reactions.single().message).isEqualTo("Drop hits!")
+
+            // Guest reporting TrackUnavailable populates host trackWarning naming both track & listener
+            assertThat(
+                guest1.reportTrackUnavailable(
+                    trackTitle = "voice_0042.m4a",
+                    reason = "No local copy or stream",
+                ),
+            ).isTrue()
+            runCurrent()
+            assertThat(host.uiState.value.trackWarning?.trackTitle).isEqualTo("voice_0042.m4a")
+            assertThat(host.uiState.value.trackWarning?.message).contains("voice_0042.m4a")
+            assertThat(host.uiState.value.trackWarning?.message).contains("Alex")
+
+            // Majority Vote-to-Skip: 3 active peers -> requires 2 votes
+            assertThat(guest1.voteSkip()).isTrue()
+            runCurrent()
+            assertThat(skipTriggered).isEmpty()
+            assertThat(guest2.voteSkip()).isTrue()
+            runCurrent()
+            assertThat(skipTriggered).hasSize(1)
+
+            // Kick Sam and lock room
+            host.kickPeer(guest2.localPeerId)
+            host.setRoomLocked(true)
+            runCurrent()
+            assertThat(guest2.uiState.value.role).isEqualTo(ListenTogetherRole.NONE)
+            assertThat(guest2.uiState.value.errorMessage).contains("Removed")
+            assertThat(host.uiState.value.isRoomLocked).isTrue()
+
+            // Pass the Aux transfers Host role seamlessly from DJ Gautam -> Alex
+            assertThat(guest1.requestPassAux()).isTrue()
+            runCurrent()
+            assertThat(host.uiState.value.pendingAuxRequests.map { it.peerId }).containsExactly(guest1.localPeerId)
+            assertThat(host.approvePassAux(guest1.localPeerId)).isTrue()
+            runCurrent()
+            assertThat(guest1.uiState.value.role).isEqualTo(ListenTogetherRole.HOST)
+            assertThat(host.uiState.value.role).isEqualTo(ListenTogetherRole.GUEST)
+            assertThat(guest1.uiState.value.roomCode).isEqualTo("CODA-COLL-AB12")
+        } finally {
+            skipJob.cancel()
+            relayJob.cancel()
+            host.leaveRoom()
+            guest1.leaveRoom()
+            guest2.leaveRoom()
+            runCurrent()
+        }
     }
 }

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -822,10 +823,12 @@ fun TrackContextMenuSheet(
     isCustomPlaylist: Boolean = false,
     canMoveUp: Boolean = false,
     canMoveDown: Boolean = false,
+    isListenTogetherActive: Boolean = false,
     onDismiss: () -> Unit,
     onPlayNow: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
+    onAddToRoomQueue: (() -> Unit)? = null,
     onToggleLike: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onSelectMultiple: () -> Unit,
@@ -918,6 +921,17 @@ fun TrackContextMenuSheet(
                     onDismiss()
                 },
             )
+            if (isListenTogetherActive && onAddToRoomQueue != null) {
+                SheetActionRow(
+                    icon = Icons.Rounded.Podcasts,
+                    label = "Add to Room Queue",
+                    tint = colors.accent,
+                    onClick = {
+                        onAddToRoomQueue()
+                        onDismiss()
+                    },
+                )
+            }
             SheetActionRow(
                 icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 label = if (isLiked) "Remove from Liked Songs" else "Add to Liked Songs",
@@ -1069,6 +1083,7 @@ internal fun LibraryTrackModalsHost(
     val tagEditState by viewModel.tagEditState.collectAsStateWithLifecycle()
     val albumGroups by viewModel.albumGroups.collectAsStateWithLifecycle()
     val artistGroups by viewModel.artistGroups.collectAsStateWithLifecycle()
+    val isListenTogetherActive by viewModel.isListenTogetherActive.collectAsStateWithLifecycle()
 
     var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
     var pendingNewPlaylistTrackIds by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -1082,10 +1097,12 @@ internal fun LibraryTrackModalsHost(
             isCustomPlaylist = customPlaylist != null,
             canMoveUp = canReorder && idx > 0,
             canMoveDown = canReorder && idx in 0 until displayTracks.lastIndex,
+            isListenTogetherActive = isListenTogetherActive,
             onDismiss = onDismissContextMenu,
             onPlayNow = { viewModel.playTrack(target, displayTracks, sourcePlaylistId) },
             onPlayNext = { viewModel.enqueueNext(listOf(target)) },
             onAddToQueue = { viewModel.enqueueAdd(listOf(target)) },
+            onAddToRoomQueue = { viewModel.addToRoomQueue(target) },
             onToggleLike = { viewModel.toggleLike(target.id) },
             onAddToPlaylist = { onUpdateTracksForPlaylistSheet(listOf(target)) },
             onSelectMultiple = { viewModel.toggleTrackSelection(target.id) },

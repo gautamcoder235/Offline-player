@@ -2,6 +2,8 @@ package com.coda.player
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.media3.common.util.UnstableApi
 import androidx.work.Configuration
@@ -12,6 +14,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.size.Precision
 import com.coda.player.core.audio.PlaybackController
 import com.coda.player.core.library.LibraryRepository
+import com.coda.player.viewmodel.ListenTogetherCoordinator
 import com.coda.player.widget.CodaWidgetUpdater
 import dagger.hilt.android.HiltAndroidApp
 import okhttp3.OkHttpClient
@@ -43,6 +46,11 @@ class CodaApplication : Application(), Configuration.Provider, SingletonImageLoa
 
     @Inject
     lateinit var okHttpClient: OkHttpClient
+
+    @Inject
+    lateinit var listenTogetherCoordinator: ListenTogetherCoordinator
+
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -77,6 +85,20 @@ class CodaApplication : Application(), Configuration.Provider, SingletonImageLoa
                 playbackController = playbackController,
                 widgetUpdater = widgetUpdater,
             )
+        }
+        registerNetworkReconnectCallback()
+    }
+
+    private fun registerNetworkReconnectCallback() {
+        runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    listenTogetherCoordinator.onNetworkAvailable()
+                }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            networkCallback = cb
         }
     }
 }

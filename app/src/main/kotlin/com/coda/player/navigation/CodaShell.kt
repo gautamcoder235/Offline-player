@@ -213,6 +213,19 @@ fun CodaShell(
         }
     }
 
+    LaunchedEffect(playerViewModel) {
+        playerViewModel.listenTogetherStatusToastEvents.collect { msg ->
+            toastHostState.show(title = "Listen Together", subtitle = msg, durationMs = 2600L)
+        }
+    }
+
+    val pendingListenTogetherInvite by playerViewModel.pendingListenTogetherInvite.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingListenTogetherInvite) {
+        if (pendingListenTogetherInvite != null) {
+            isListenTogetherOpen = true
+        }
+    }
+
     LaunchedEffect(tracks) {
         if (tracks.isNotEmpty() && playerViewModel.playbackState.value.currentTrack == null) {
             playerViewModel.restoreLastTrackIfNeeded(tracks)

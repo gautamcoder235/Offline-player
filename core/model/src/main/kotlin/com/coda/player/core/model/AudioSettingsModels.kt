@@ -14,6 +14,7 @@ data class AppSettings(
     val crossfadeDurationSec: Float = 0f,
     val albumAwareCrossfade: Boolean = true,
     val listenTogetherBrokerUrl: String = "",
+    val listenTogetherDisplayName: String = "",
 )
 
 /**

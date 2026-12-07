@@ -166,6 +166,7 @@ fun SettingsScreen(
         onRefreshSmartStatus = { viewModel.refreshSmartPlaybackStatus() },
         onCheckForUpdates = { viewModel.checkForUpdates() },
         onListenTogetherBrokerUrlChange = { viewModel.setListenTogetherBrokerUrl(it) },
+        onListenTogetherDisplayNameChange = { viewModel.setListenTogetherDisplayName(it) },
         modifier = modifier,
     )
 }
@@ -205,6 +206,7 @@ fun SettingsScreenContent(
     onRefreshSmartStatus: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onListenTogetherBrokerUrlChange: (String) -> Unit = {},
+    onListenTogetherDisplayNameChange: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val totalBytes = remember(libraryTracks) { libraryTracks.sumOf { it.sizeBytes } }
@@ -309,7 +311,9 @@ fun SettingsScreenContent(
         item(key = "group_listen_together") {
             SettingsGroup(title = "Listen Together") {
                 ListenTogetherBrokerSection(
+                    displayName = appSettings.listenTogetherDisplayName,
                     brokerUrl = appSettings.listenTogetherBrokerUrl,
+                    onSaveDisplayName = onListenTogetherDisplayNameChange,
                     onSaveBrokerUrl = onListenTogetherBrokerUrlChange,
                 )
             }
@@ -1653,10 +1657,13 @@ private fun MetadataEnrichmentSection(
 
 @Composable
 private fun ListenTogetherBrokerSection(
+    displayName: String,
     brokerUrl: String,
+    onSaveDisplayName: (String) -> Unit,
     onSaveBrokerUrl: (String) -> Unit,
 ) {
     val colors = LocalCodaColors.current
+    var nameDraft by rememberSaveable(displayName) { mutableStateOf(displayName) }
     var draft by rememberSaveable(brokerUrl) { mutableStateOf(brokerUrl) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
@@ -1666,6 +1673,55 @@ private fun ListenTogetherBrokerSection(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Text(
+            text = "Display Name (Optional)",
+            style = MaterialTheme.typography.titleMedium,
+            color = CodaPalette.TextPrimary,
+        )
+        OutlinedTextField(
+            value = nameDraft,
+            onValueChange = { if (it.length <= 24) nameDraft = it },
+            singleLine = true,
+            placeholder = {
+                Text(
+                    text = "e.g. Alex",
+                    color = CodaPalette.TextMuted,
+                )
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(
+                onDone = { onSaveDisplayName(nameDraft.trim()) },
+            ),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = CodaPalette.BorderSubtle,
+                focusedTextColor = CodaPalette.TextPrimary,
+                unfocusedTextColor = CodaPalette.TextPrimary,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (nameDraft.trim() != displayName.trim()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 38.dp)
+                    .clip(CircleShape)
+                    .background(CodaPalette.BgSurfaceElevated)
+                    .border(0.5.dp, colors.accent.copy(alpha = 0.5f), CircleShape)
+                    .clickable { onSaveDisplayName(nameDraft.trim()) }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Save Display Name",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.accent,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

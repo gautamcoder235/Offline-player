@@ -1,6 +1,7 @@
 package com.coda.player.ui.player
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -11,6 +12,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -71,8 +74,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -104,6 +109,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.coda.player.core.audio.timer.SleepTimerController
+import com.coda.player.core.model.ListenTogetherReactionItem
+import com.coda.player.core.model.ListenTogetherRole
 import com.coda.player.core.model.ListenTogetherUiState
 import com.coda.player.core.model.LyricsDocument
 import com.coda.player.core.model.PlaybackUiState
@@ -118,6 +125,7 @@ import com.coda.player.core.ui.theme.LocalCodaColors
 import com.coda.player.core.ui.theme.codaLiquidGlassSurface
 import com.coda.player.core.ui.theme.codaSheetContainerColor
 import com.coda.player.viewmodel.PlayerViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -144,7 +152,21 @@ fun TheaterView(
     val sleepPreset by viewModel.sleepTimerPreset.collectAsStateWithLifecycle()
     val sleepRemainingMs by viewModel.sleepTimerRemainingMs.collectAsStateWithLifecycle()
     val listenTogetherState by viewModel.listenTogetherState.collectAsStateWithLifecycle()
+    val floatingReactions = remember { mutableStateListOf<ListenTogetherReactionItem>() }
     val context = LocalContext.current
+
+    LaunchedEffect(viewModel) {
+        viewModel.listenTogetherReactionEvents.collect { reaction ->
+            floatingReactions.add(reaction)
+            if (floatingReactions.size > 4) {
+                floatingReactions.removeAt(0)
+            }
+            launch {
+                delay(4_200L)
+                floatingReactions.removeAll { it.id == reaction.id }
+            }
+        }
+    }
 
     var showEqualizerSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
@@ -183,6 +205,9 @@ fun TheaterView(
         onOpenEqualizer = { showEqualizerSheet = true },
         onOpenQueue = { showQueueSheet = true },
         listenTogetherState = listenTogetherState,
+        floatingReactions = floatingReactions,
+        onSendListenTogetherReaction = { emoji -> viewModel.sendListenTogetherReaction(emoji) },
+        onVoteListenTogetherSkip = { viewModel.voteListenTogetherSkip() },
         onOpenListenTogether = { showListenTogetherSheet = true },
         modifier = modifier,
     )
@@ -239,6 +264,9 @@ fun TheaterViewContent(
     onOpenEqualizer: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
     listenTogetherState: ListenTogetherUiState = ListenTogetherUiState(),
+    floatingReactions: List<ListenTogetherReactionItem> = emptyList(),
+    onSendListenTogetherReaction: (String) -> Unit = {},
+    onVoteListenTogetherSkip: () -> Unit = {},
     onOpenListenTogether: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -505,6 +533,16 @@ fun TheaterViewContent(
                                         .fillMaxHeight(0.88f)
                                         .aspectRatio(1f),
                                 )
+                                if (listenTogetherState.isActive) {
+                                    ListenTogetherArtworkOverlay(
+                                        state = listenTogetherState,
+                                        floatingReactions = floatingReactions,
+                                        accentColor = colors.accent,
+                                        onSendReaction = onSendListenTogetherReaction,
+                                        onVoteSkip = onVoteListenTogetherSkip,
+                                        modifier = Modifier.align(Alignment.BottomCenter),
+                                    )
+                                }
                             }
 
                             NowPlayingControlsColumn(
@@ -635,15 +673,30 @@ fun TheaterViewContent(
                                         )
                                     }
                                 } else {
-                                    NowPlayingArtworkStage(
-                                        track = currentTrack,
-                                        isPlaying = playbackState.isPlaying,
-                                        accentColor = animatedTint,
+                                    Box(
                                         modifier = Modifier
                                             .widthIn(max = 360.dp)
                                             .fillMaxWidth(0.92f)
                                             .aspectRatio(1f),
-                                    )
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        NowPlayingArtworkStage(
+                                            track = currentTrack,
+                                            isPlaying = playbackState.isPlaying,
+                                            accentColor = animatedTint,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        if (listenTogetherState.isActive) {
+                                            ListenTogetherArtworkOverlay(
+                                                state = listenTogetherState,
+                                                floatingReactions = floatingReactions,
+                                                accentColor = colors.accent,
+                                                onSendReaction = onSendListenTogetherReaction,
+                                                onVoteSkip = onVoteListenTogetherSkip,
+                                                modifier = Modifier.align(Alignment.BottomCenter),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1690,5 +1743,106 @@ private fun TheaterQueueRow(
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = CodaMinimalTextMuted,
         )
+    }
+}
+
+@Composable
+private fun ListenTogetherArtworkOverlay(
+    state: ListenTogetherUiState,
+    floatingReactions: List<ListenTogetherReactionItem>,
+    accentColor: Color,
+    onSendReaction: (String) -> Unit,
+    onVoteSkip: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AnimatedVisibility(
+            visible = floatingReactions.isNotEmpty(),
+            enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+            exit = fadeOut(tween(240)) + slideOutVertically { -it / 3 },
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                floatingReactions.takeLast(3).forEach { reaction ->
+                    val label = if (reaction.message.isNotBlank()) {
+                        "${reaction.emoji} ${reaction.displayName}: ${reaction.message}"
+                    } else {
+                        "${reaction.emoji} ${reaction.displayName}"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .codaLiquidGlassSurface(
+                                shape = CircleShape,
+                                elevated = true,
+                                tintColor = accentColor,
+                                enableRefraction = false,
+                            )
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = CodaMinimalTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .codaLiquidGlassSurface(
+                    shape = CircleShape,
+                    elevated = true,
+                    enableRefraction = false,
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf("🔥", "❤️", "👏", "🎵").forEach { emoji ->
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { onSendReaction(emoji) }
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                    Text(text = emoji, fontSize = 15.sp)
+                }
+            }
+            if (state.role == ListenTogetherRole.GUEST) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (state.hasVotedSkip) accentColor.copy(alpha = 0.24f) else Color.Transparent,
+                        )
+                        .clickable(onClick = onVoteSkip)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "Skip ${state.skipVotes.size}/${state.requiredSkipVotes}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (state.hasVotedSkip) accentColor else CodaMinimalTextPrimary,
+                    )
+                }
+            }
+        }
     }
 }

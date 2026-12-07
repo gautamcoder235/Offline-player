@@ -5,9 +5,12 @@ import androidx.media3.common.util.UnstableApi
 import com.coda.player.core.audio.PlaybackController
 import com.coda.player.core.database.SettingsRepository
 import com.coda.player.core.library.LibraryRepository
+import com.coda.player.core.model.ListenTogetherCommandAction
+import com.coda.player.core.model.ListenTogetherReactionItem
 import com.coda.player.core.model.ListenTogetherRole
 import com.coda.player.core.model.ListenTogetherStatePayload
 import com.coda.player.core.model.ListenTogetherUiState
+import com.coda.player.core.model.ListenTogetherWireMessage
 import com.coda.player.core.model.OnlineTrackResult
 import com.coda.player.core.model.QueueUiState
 import com.coda.player.core.model.SyncedQueueItem
@@ -22,8 +25,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
@@ -38,7 +43,8 @@ import kotlin.math.roundToLong
 
 /**
  * Bridges [ListenTogetherSessionManager] with [PlaybackController], [LibraryRepository],
- * and [OnlineSearchRepository] for host broadcasting and guest drift-corrected playback.
+ * and [OnlineSearchRepository] for host broadcasting, guest drift-corrected playback,
+ * shared room queue additions, guest prefetching, Vote-to-Skip, Pass-the-Aux, and reactions.
  */
 @OptIn(UnstableApi::class)
 @Singleton
@@ -73,6 +79,13 @@ class ListenTogetherCoordinator(
     private val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
 
     val uiState: StateFlow<ListenTogetherUiState> = sessionManager.uiState
+    val reactionEvents: SharedFlow<ListenTogetherReactionItem> = sessionManager.reactionEvents
+    val hostEndedEvents: SharedFlow<Unit> = sessionManager.hostEndedEvents
+    val kickedEvents: SharedFlow<String> = sessionManager.kickedEvents
+    val hostTransferEvents: SharedFlow<ListenTogetherRole> = sessionManager.hostTransferEvents
+
+    private val _statusToastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val statusToastEvents: SharedFlow<String> = _statusToastEvents.asSharedFlow()
 
     @Volatile
     private var isApplyingRemoteSync: Boolean = false
@@ -83,18 +96,32 @@ class ListenTogetherCoordinator(
     @Volatile
     private var latestHostPayload: ListenTogetherStatePayload? = null
 
+    @Volatile
+    private var lastPrefetchedTrackKey: String = ""
+
     private var guestTrackResolveJob: Job? = null
+    private var guestPrefetchJob: Job? = null
+    private var hostPreflightJob: Job? = null
     private var lastAppliedHostSeq: Long = 0L
+    private var lastHostObservedTrackKey: String = ""
 
     init {
-        observeBrokerSetting()
+        sessionManager.registerHostStateProvider { buildCurrentHostSnapshot() }
+        observeBrokerAndDisplayNameSettings()
         observeHostPlaybackChanges()
         observeIncomingHostStates()
-        observeHostEndedEvents()
+        observeIncomingControlCommands()
+        observeSkipVoteThresholds()
+        observeTrackUnavailableEvents()
+        observeGuestPrefetch()
+        observeHostEndedAndKickEvents()
+        observeHostTransferEvents()
     }
 
     fun hostRoom(pin: String = ""): String {
         guestTrackResolveJob?.cancel()
+        guestPrefetchJob?.cancel()
+        lastPrefetchedTrackKey = ""
         latestHostPayload = null
         lastAppliedHostSeq = 0L
         return sessionManager.hostRoom(
@@ -106,6 +133,8 @@ class ListenTogetherCoordinator(
 
     fun joinRoom(roomCode: String, pin: String = ""): Boolean {
         guestTrackResolveJob?.cancel()
+        guestPrefetchJob?.cancel()
+        lastPrefetchedTrackKey = ""
         latestHostPayload = null
         lastAppliedHostSeq = 0L
         return sessionManager.joinRoom(
@@ -118,12 +147,134 @@ class ListenTogetherCoordinator(
     fun leaveRoom() {
         guestTrackResolveJob?.cancel()
         guestTrackResolveJob = null
+        guestPrefetchJob?.cancel()
+        guestPrefetchJob = null
+        hostPreflightJob?.cancel()
+        hostPreflightJob = null
+        lastPrefetchedTrackKey = ""
+        lastHostObservedTrackKey = ""
         latestHostPayload = null
         lastAppliedHostSeq = 0L
         withRemoteSyncGuard {
             playbackController.restorePersistedPlaybackSpeed()
         }
         sessionManager.leaveRoom()
+    }
+
+    fun dismissTrackWarning() {
+        sessionManager.clearTrackWarning()
+    }
+
+    fun setDisplayName(displayName: String) {
+        val clean = displayName.trim().take(24)
+        sessionManager.setDisplayName(clean)
+        scope.launch(ioDispatcher) {
+            settingsRepository.setListenTogetherDisplayName(clean)
+        }
+    }
+
+    fun setAllowGuestControl(allow: Boolean) {
+        sessionManager.setAllowGuestControl(allow)
+    }
+
+    fun setRoomLocked(locked: Boolean) {
+        sessionManager.setRoomLocked(locked)
+    }
+
+    fun kickPeer(peerId: String) {
+        sessionManager.kickPeer(peerId)
+    }
+
+    fun voteSkip(): Boolean = sessionManager.voteSkip()
+
+    fun requestPassAux(): Boolean = sessionManager.requestPassAux()
+
+    fun approvePassAux(peerId: String): Boolean = sessionManager.approvePassAux(peerId)
+
+    fun declinePassAux(peerId: String) {
+        sessionManager.declinePassAux(peerId)
+    }
+
+    fun passHostToPeer(peerId: String): Boolean = sessionManager.passHostToPeer(peerId)
+
+    fun sendReaction(emoji: String, message: String = ""): Boolean {
+        val posMs = playbackController.playbackState.value.positionMs.coerceAtLeast(0L)
+        return sessionManager.sendReaction(
+            emoji = emoji,
+            message = message,
+            trackPositionMs = posMs,
+        )
+    }
+
+    /**
+     * Intercepts local playback controls when the local device is a Guest in a Listen Together room.
+     * - Returns `false` if local playback should execute directly (NONE or HOST role).
+     * - Returns `true` if handled as a room guest (either relayed to Host when guest controls
+     *   are allowed, or safely blocked in Host-only mode).
+     */
+    fun interceptGuestControl(
+        action: ListenTogetherCommandAction,
+        positionMs: Long? = null,
+        speed: Float? = null,
+    ): Boolean {
+        val cur = sessionManager.uiState.value
+        if (cur.role != ListenTogetherRole.GUEST) return false
+        if (!cur.allowGuestControl) {
+            _statusToastEvents.tryEmit("Controls are Host-only right now")
+            return true
+        }
+        sessionManager.sendControlCommand(
+            action = action,
+            positionMs = positionMs,
+            speed = speed,
+        )
+        return true
+    }
+
+    /**
+     * Adds a local or online [Track] to the shared Listen Together Up-Next queue.
+     */
+    fun addTrackToRoomQueue(track: Track): Boolean {
+        val cur = sessionManager.uiState.value
+        if (!cur.isActive) return false
+        val item = track.toSyncedQueueItem(
+            addedByPeerId = sessionManager.localPeerId,
+            addedByName = sessionManager.effectiveDisplayName(),
+        )
+        if (cur.role == ListenTogetherRole.HOST) {
+            playbackController.enqueueAdd(listOf(track))
+            notifyHostPlaybackChanged()
+            _statusToastEvents.tryEmit("Added \"${track.title}\" to room queue")
+            if (!track.isOnline) {
+                runOfflineTrackStreamPreflight(track, prefixTitle = true)
+            }
+            return true
+        }
+        val sent = sessionManager.sendControlCommand(
+            action = ListenTogetherCommandAction.ADD_TO_QUEUE,
+            queueItem = item,
+        )
+        if (sent) {
+            _statusToastEvents.tryEmit("Sent \"${track.title}\" to room queue")
+            if (!track.isOnline && isMetadataMissingOrRawFilename(track)) {
+                runOfflineTrackStreamPreflight(track, prefixTitle = true)
+            }
+        }
+        return sent
+    }
+
+    /**
+     * Adds an online search track to the shared Listen Together Up-Next queue.
+     */
+    fun addOnlineTrackToRoomQueue(track: OnlineTrackResult): Boolean {
+        val domain = track.toDomainTrack()
+        return addTrackToRoomQueue(domain)
+    }
+
+    fun onNetworkAvailable() {
+        if (sessionManager.uiState.value.isActive) {
+            sessionManager.reconnectTransport()
+        }
     }
 
     fun notifyHostPlaybackChanged() {
@@ -137,26 +288,36 @@ class ListenTogetherCoordinator(
     internal fun buildCurrentHostSnapshot(): ListenTogetherStatePayload {
         val pb = playbackController.playbackState.value
         val q = playbackController.queueState.value
+        val curUi = sessionManager.uiState.value
         val syncedTrack = pb.currentTrack?.toSyncedTrackInfo()
         val syncedQueue = buildSyncedQueue(q)
         return ListenTogetherStatePayload(
             seq = 0L,
             hostId = sessionManager.localPeerId,
+            hostName = sessionManager.effectiveDisplayName(),
             track = syncedTrack,
             isPlaying = pb.isPlaying,
             positionMs = pb.positionMs.coerceAtLeast(0L),
             sentAtEpochMs = timeProviderMs(),
             playbackSpeed = pb.playbackSpeed,
             queue = syncedQueue,
+            allowGuestControl = curUi.allowGuestControl,
+            isRoomLocked = curUi.isRoomLocked,
+            peers = curUi.peers,
+            skipVotes = curUi.skipVotes.toList(),
+            kickedPeerIds = curUi.kickedPeerIds.toList(),
         )
     }
 
-    private fun observeBrokerSetting() {
+    private fun observeBrokerAndDisplayNameSettings() {
         scope.launch {
             settingsRepository.appSettings
-                .map { it.listenTogetherBrokerUrl }
-                .collectLatest { url ->
+                .map { it.listenTogetherBrokerUrl to it.listenTogetherDisplayName }
+                .collectLatest { (url, displayName) ->
                     latestBrokerUrl = url.trim()
+                    if (displayName.trim() != sessionManager.uiState.value.displayName) {
+                        sessionManager.setDisplayName(displayName)
+                    }
                 }
         }
     }
@@ -167,8 +328,17 @@ class ListenTogetherCoordinator(
                 .distinctUntilChangedBy { pb ->
                     "${pb.currentTrack?.id.orEmpty()}|${pb.isPlaying}|${pb.playbackSpeed}"
                 }
-                .collectLatest {
+                .collectLatest { pb ->
                     if (!isApplyingRemoteSync && sessionManager.uiState.value.role == ListenTogetherRole.HOST) {
+                        val curTrack = pb.currentTrack
+                        val trackKey = curTrack?.id.orEmpty()
+                        if (trackKey != lastHostObservedTrackKey) {
+                            lastHostObservedTrackKey = trackKey
+                            sessionManager.clearTrackWarning()
+                            if (curTrack != null && !curTrack.isOnline && isMetadataMissingOrRawFilename(curTrack)) {
+                                runOfflineTrackStreamPreflight(curTrack, prefixTitle = false)
+                            }
+                        }
                         sessionManager.publishHostState(buildCurrentHostSnapshot())
                     }
                 }
@@ -178,8 +348,17 @@ class ListenTogetherCoordinator(
                 .distinctUntilChangedBy { q ->
                     "${q.currentTrack?.id.orEmpty()}|${q.userQueue.size}|${q.contextQueue.size}|${q.currentContextIndex}"
                 }
-                .collectLatest {
+                .collectLatest { pb ->
                     if (!isApplyingRemoteSync && sessionManager.uiState.value.role == ListenTogetherRole.HOST) {
+                        val curTrack = pb.currentTrack
+                        val trackKey = curTrack?.id.orEmpty()
+                        if (trackKey != lastHostObservedTrackKey) {
+                            lastHostObservedTrackKey = trackKey
+                            sessionManager.clearTrackWarning()
+                            if (curTrack != null && !curTrack.isOnline && isMetadataMissingOrRawFilename(curTrack)) {
+                                runOfflineTrackStreamPreflight(curTrack, prefixTitle = false)
+                            }
+                        }
                         sessionManager.publishHostState(buildCurrentHostSnapshot())
                     }
                 }
@@ -198,19 +377,251 @@ class ListenTogetherCoordinator(
         }
     }
 
-    private fun observeHostEndedEvents() {
+    private fun observeIncomingControlCommands() {
+        scope.launch {
+            sessionManager.incomingControlCommands.collect { cmd ->
+                if (sessionManager.uiState.value.role != ListenTogetherRole.HOST) return@collect
+                handleHostControlCommand(cmd)
+            }
+        }
+    }
+
+    internal suspend fun handleHostControlCommand(cmd: ListenTogetherWireMessage.ControlCommand) {
+        if (sessionManager.uiState.value.role != ListenTogetherRole.HOST) return
+        when (cmd.action) {
+            ListenTogetherCommandAction.PLAY -> {
+                playbackController.play()
+                notifyHostPlaybackChanged()
+            }
+            ListenTogetherCommandAction.PAUSE -> {
+                playbackController.pause()
+                notifyHostPlaybackChanged()
+            }
+            ListenTogetherCommandAction.TOGGLE_PLAY_PAUSE -> {
+                playbackController.togglePlayPause()
+                notifyHostPlaybackChanged()
+            }
+            ListenTogetherCommandAction.SEEK -> {
+                cmd.positionMs?.let { pos ->
+                    playbackController.seekTo(pos.coerceAtLeast(0L))
+                    notifyHostPlaybackChanged()
+                }
+            }
+            ListenTogetherCommandAction.NEXT -> {
+                sessionManager.clearSkipVotes()
+                playbackController.next()
+                notifyHostPlaybackChanged()
+            }
+            ListenTogetherCommandAction.PREVIOUS -> {
+                sessionManager.clearSkipVotes()
+                playbackController.previous()
+                notifyHostPlaybackChanged()
+            }
+            ListenTogetherCommandAction.SET_SPEED -> {
+                cmd.speed?.let { spd ->
+                    playbackController.setPlaybackSpeed(spd.coerceIn(0.25f, 3.0f))
+                    notifyHostPlaybackChanged()
+                }
+            }
+            ListenTogetherCommandAction.ADD_TO_QUEUE -> {
+                val qItem = cmd.queueItem ?: return
+                val who = cmd.displayName.ifBlank { "A listener" }
+                val resolvedTrack = withContext(ioDispatcher) {
+                    resolveQueueItemForHost(qItem)
+                }
+                if (resolvedTrack != null) {
+                    playbackController.enqueueAdd(listOf(resolvedTrack))
+                    notifyHostPlaybackChanged()
+                    _statusToastEvents.tryEmit("$who added \"${qItem.title}\" to room queue")
+                    if (!resolvedTrack.isOnline && isMetadataMissingOrRawFilename(resolvedTrack)) {
+                        runOfflineTrackStreamPreflight(resolvedTrack, prefixTitle = true)
+                    }
+                } else {
+                    val reason = "\"${qItem.title}\" from $who can't be played — offline track couldn't match an online stream"
+                    sessionManager.setTrackWarning(
+                        trackTitle = qItem.title,
+                        message = reason,
+                        listenerName = who,
+                    )
+                    _statusToastEvents.tryEmit(reason)
+                }
+            }
+        }
+    }
+
+    private suspend fun resolveQueueItemForHost(item: SyncedQueueItem): Track? {
+        val syncedInfo = SyncedTrackInfo(
+            title = item.title,
+            artist = item.artist,
+            album = item.album,
+            onlineId = item.onlineId,
+            previewUrl = item.previewUrl,
+            artworkUrl = item.artworkUrl,
+            durationMs = item.durationMs,
+        )
+        findMatchingLocalTrack(syncedInfo)?.let { return it }
+
+        val candidate = syncedInfo.toOnlineTrackResult()
+        val cached = onlineSearchRepository.checkCachedStreamUrl(candidate)
+        if (!cached.isNullOrBlank()) {
+            return candidate.toDomainTrack(streamUrlOverride = cached)
+        }
+        val resolvedFull = onlineSearchRepository.resolveFullStreamUrl(candidate).getOrNull()
+        if (!resolvedFull.isNullOrBlank()) {
+            return candidate.toDomainTrack(streamUrlOverride = resolvedFull)
+        }
+        return if (!item.previewUrl.isNullOrBlank()) {
+            candidate.toDomainTrack()
+        } else {
+            null
+        }
+    }
+
+    private fun observeSkipVoteThresholds() {
+        scope.launch {
+            sessionManager.skipVoteThresholdEvents.collect {
+                if (sessionManager.uiState.value.role != ListenTogetherRole.HOST) return@collect
+                _statusToastEvents.tryEmit("Vote-to-Skip passed")
+                playbackController.next()
+                notifyHostPlaybackChanged()
+            }
+        }
+    }
+
+    private fun observeTrackUnavailableEvents() {
+        scope.launch {
+            sessionManager.trackUnavailableEvents.collect { ev ->
+                if (sessionManager.uiState.value.role != ListenTogetherRole.HOST) return@collect
+                val who = ev.displayName.ifBlank { "a listener" }
+                _statusToastEvents.tryEmit(
+                    "\"${ev.trackTitle}\" can't be played on $who's device in Listen Together",
+                )
+            }
+        }
+    }
+
+    private fun runOfflineTrackStreamPreflight(
+        track: Track,
+        prefixTitle: Boolean,
+    ) {
+        if (track.isOnline) return
+        hostPreflightJob?.cancel()
+        hostPreflightJob = scope.launch {
+            val candidate = OnlineTrackResult(
+                id = track.id,
+                trackName = track.title,
+                artistName = track.artist,
+                albumName = track.album,
+                previewUrl = track.previewUrl,
+                artworkUrl = track.coverArt,
+                durationMs = (track.durationSec * 1000.0).roundToLong().coerceAtLeast(0L),
+            )
+            val resolved = withContext(ioDispatcher) {
+                onlineSearchRepository.checkCachedStreamUrl(candidate)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: onlineSearchRepository.resolveFullStreamUrl(candidate).getOrNull()
+            }
+            if (!sessionManager.uiState.value.isActive) return@launch
+            if (resolved.isNullOrBlank()) {
+                val msg = if (prefixTitle) {
+                    "\"${track.title}\" is an offline song and can't be streamed for listeners who don't have it locally"
+                } else {
+                    "This offline song can't be streamed for listeners who don't have it locally"
+                }
+                sessionManager.setTrackWarning(trackTitle = track.title, message = msg)
+                _statusToastEvents.tryEmit(msg)
+            }
+        }
+    }
+
+    private fun observeGuestPrefetch() {
+        scope.launch {
+            playbackController.playbackState.collect { pb ->
+                if (sessionManager.uiState.value.role != ListenTogetherRole.GUEST) return@collect
+                if (!pb.isPlaying || pb.durationMs < MIN_DURATION_FOR_PREFETCH_MS) return@collect
+                val remainingMs = pb.durationMs - pb.positionMs
+                if (remainingMs !in 1_000L..PREFETCH_WINDOW_MS) return@collect
+                val nextQueueItem = latestHostPayload?.queue?.firstOrNull() ?: return@collect
+                val nextKey = "${nextQueueItem.title}|${nextQueueItem.artist}|${nextQueueItem.onlineId.orEmpty()}"
+                if (nextKey == lastPrefetchedTrackKey) return@collect
+                lastPrefetchedTrackKey = nextKey
+
+                val localMatch = findMatchingLocalTrack(
+                    SyncedTrackInfo(
+                        title = nextQueueItem.title,
+                        artist = nextQueueItem.artist,
+                        album = nextQueueItem.album,
+                        onlineId = nextQueueItem.onlineId,
+                        previewUrl = nextQueueItem.previewUrl,
+                        artworkUrl = nextQueueItem.artworkUrl,
+                        durationMs = nextQueueItem.durationMs,
+                    ),
+                )
+                if (localMatch != null) return@collect
+
+                val nextCandidate = nextQueueItem.toOnlineTrackResult()
+                if (!onlineSearchRepository.checkCachedStreamUrl(nextCandidate).isNullOrBlank()) return@collect
+
+                guestPrefetchJob?.cancel()
+                guestPrefetchJob = scope.launch(ioDispatcher) {
+                    onlineSearchRepository.resolveFullStreamUrl(nextCandidate)
+                }
+            }
+        }
+    }
+
+    private fun observeHostEndedAndKickEvents() {
         scope.launch {
             sessionManager.hostEndedEvents.collect {
-                guestTrackResolveJob?.cancel()
-                latestHostPayload = null
+                clearGuestActiveJobs()
                 withRemoteSyncGuard {
                     playbackController.restorePersistedPlaybackSpeed()
                     if (playbackController.playbackState.value.isPlaying) {
                         playbackController.pause()
                     }
                 }
+                _statusToastEvents.tryEmit("Host ended the session")
             }
         }
+        scope.launch {
+            sessionManager.kickedEvents.collect { reason ->
+                clearGuestActiveJobs()
+                withRemoteSyncGuard {
+                    playbackController.restorePersistedPlaybackSpeed()
+                    if (playbackController.playbackState.value.isPlaying) {
+                        playbackController.pause()
+                    }
+                }
+                _statusToastEvents.tryEmit(reason)
+            }
+        }
+    }
+
+    private fun observeHostTransferEvents() {
+        scope.launch {
+            sessionManager.hostTransferEvents.collect { newRole ->
+                lastAppliedHostSeq = 0L
+                lastPrefetchedTrackKey = ""
+                guestTrackResolveJob?.cancel()
+                guestPrefetchJob?.cancel()
+                if (newRole == ListenTogetherRole.HOST) {
+                    _statusToastEvents.tryEmit("You now have the Aux (Host)")
+                    notifyHostPlaybackChanged()
+                } else {
+                    _statusToastEvents.tryEmit("Host handoff complete")
+                }
+            }
+        }
+    }
+
+    private fun clearGuestActiveJobs() {
+        guestTrackResolveJob?.cancel()
+        guestTrackResolveJob = null
+        guestPrefetchJob?.cancel()
+        guestPrefetchJob = null
+        lastPrefetchedTrackKey = ""
+        latestHostPayload = null
+        lastAppliedHostSeq = 0L
     }
 
     internal fun applyIncomingHostState(payload: ListenTogetherStatePayload) {
@@ -247,6 +658,7 @@ class ListenTogetherCoordinator(
         remoteTrack: SyncedTrackInfo,
     ) {
         guestTrackResolveJob?.cancel()
+        lastPrefetchedTrackKey = ""
         sessionManager.setGuestSyncingTrack(true)
 
         guestTrackResolveJob = scope.launch {
@@ -340,6 +752,12 @@ class ListenTogetherCoordinator(
                         fallbackDurationSec = remoteTrack.durationMs / 1000.0,
                     )
                 } else {
+                    val reason = "\"${remoteTrack.title}\" can't be played — no local copy or online stream match"
+                    sessionManager.reportTrackUnavailable(
+                        trackTitle = remoteTrack.title,
+                        reason = reason,
+                    )
+                    _statusToastEvents.tryEmit(reason)
                     sessionManager.setGuestSyncingTrack(false)
                 }
             }
@@ -486,15 +904,7 @@ class ListenTogetherCoordinator(
             upcoming.addAll(tail.take(remainingSlots))
         }
         return upcoming.map { track ->
-            SyncedQueueItem(
-                title = track.title,
-                artist = track.artist,
-                album = track.album,
-                onlineId = if (track.isOnline) track.id.removePrefix("online_") else null,
-                previewUrl = track.previewUrl,
-                artworkUrl = track.coverArt,
-                durationMs = (track.durationSec * 1000.0).roundToLong().coerceAtLeast(0L),
-            )
+            track.toSyncedQueueItem()
         }
     }
 
@@ -515,15 +925,7 @@ class ListenTogetherCoordinator(
                     artworkUrl = qItem.artworkUrl,
                     durationMs = qItem.durationMs,
                 ),
-            ) ?: OnlineTrackResult(
-                id = qItem.onlineId ?: "lt_${qItem.artist.hashCode()}_${qItem.title.hashCode()}",
-                trackName = qItem.title,
-                artistName = qItem.artist,
-                albumName = qItem.album.ifBlank { "Listen Together" },
-                previewUrl = qItem.previewUrl,
-                artworkUrl = qItem.artworkUrl,
-                durationMs = qItem.durationMs,
-            ).toDomainTrack()
+            ) ?: qItem.toOnlineTrackResult().toDomainTrack()
             items.add(mapped)
         }
         return items
@@ -542,6 +944,28 @@ class ListenTogetherCoordinator(
         const val LISTEN_TOGETHER_PLAYLIST_ID = "listen_together"
         private const val MAX_SYNCED_QUEUE_ITEMS = 12
         private const val READY_WAIT_TIMEOUT_MS = 4_000L
+        private const val PREFETCH_WINDOW_MS = 15_000L
+        private const val MIN_DURATION_FOR_PREFETCH_MS = 20_000L
+
+        private val RAW_FILENAME_EXT_REGEX =
+            Regex("""(?i).+\.(mp3|m4a|flac|wav|ogg|aac|opus|wma)$""")
+        private val RAW_FILENAME_PATTERN_REGEX =
+            Regex("""(?i)^(aud[-_ ]?\d+|rec(ording)?[-_ ]?\d+|track[-_ ]?\d+|whatsapp[-_ ]audio.*|voice[-_ ]?\d+)$""")
+
+        internal fun isMetadataMissingOrRawFilename(track: Track): Boolean {
+            val title = track.title.trim()
+            val artist = track.artist.trim()
+            if (title.isBlank()) return true
+            if (artist.isBlank() ||
+                artist.equals("Unknown Artist", ignoreCase = true) ||
+                artist.equals("<unknown>", ignoreCase = true)
+            ) {
+                return true
+            }
+            if (RAW_FILENAME_EXT_REGEX.matches(title)) return true
+            if (RAW_FILENAME_PATTERN_REGEX.matches(title)) return true
+            return !title.contains(' ') && (title.contains('_') || title.contains('-')) && title.any { it.isDigit() }
+        }
 
         internal fun tracksMatch(local: Track?, remote: SyncedTrackInfo?): Boolean {
             if (local == null && remote == null) return true
@@ -570,7 +994,33 @@ class ListenTogetherCoordinator(
             durationMs = (durationSec * 1000.0).roundToLong().coerceAtLeast(0L),
         )
 
+        private fun Track.toSyncedQueueItem(
+            addedByPeerId: String? = null,
+            addedByName: String? = null,
+        ): SyncedQueueItem = SyncedQueueItem(
+            title = title,
+            artist = artist,
+            album = album,
+            onlineId = if (isOnline) id.removePrefix("online_") else null,
+            previewUrl = previewUrl,
+            artworkUrl = coverArt,
+            durationMs = (durationSec * 1000.0).roundToLong().coerceAtLeast(0L),
+            addedByPeerId = addedByPeerId,
+            addedByName = addedByName,
+        )
+
         private fun SyncedTrackInfo.toOnlineTrackResult(): OnlineTrackResult = OnlineTrackResult(
+            id = onlineId?.takeIf { it.isNotBlank() }
+                ?: "lt_${artist.lowercase()}_${title.lowercase()}".hashCode().toString(),
+            trackName = title,
+            artistName = artist,
+            albumName = album.ifBlank { "Listen Together" },
+            previewUrl = previewUrl,
+            artworkUrl = artworkUrl,
+            durationMs = durationMs,
+        )
+
+        private fun SyncedQueueItem.toOnlineTrackResult(): OnlineTrackResult = OnlineTrackResult(
             id = onlineId?.takeIf { it.isNotBlank() }
                 ?: "lt_${artist.lowercase()}_${title.lowercase()}".hashCode().toString(),
             trackName = title,

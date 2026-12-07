@@ -62,6 +62,64 @@ object ListenTogetherCrypto {
     fun isValidRoomCode(raw: String): Boolean =
         VALID_ROOM_REGEX.matches(normalizeRoomCode(raw))
 
+    data class DeepLinkInvite(
+        val roomCode: String,
+        val pin: String = "",
+    )
+
+    /**
+     * Builds a shareable `coda://join/<ROOM_CODE>` deep link (including `?pin=` only when set).
+     */
+    fun buildDeepLink(roomCode: String, pin: String = "", includePin: Boolean = false): String {
+        val normalized = normalizeRoomCode(roomCode)
+        val cleanPin = pin.trim()
+        return if (includePin && cleanPin.isNotEmpty()) {
+            val encodedPin = java.net.URLEncoder.encode(cleanPin, StandardCharsets.UTF_8.name())
+            "coda://join/$normalized?pin=$encodedPin"
+        } else {
+            "coda://join/$normalized"
+        }
+    }
+
+    /**
+     * Parses `coda://join/CODA-XXXX-XXXX`, `coda://join?code=...&pin=...`, or a raw room code.
+     */
+    fun parseDeepLink(raw: String?): DeepLinkInvite? {
+        if (raw.isNullOrBlank()) return null
+        val trimmed = raw.trim()
+        if (isValidRoomCode(trimmed)) {
+            return DeepLinkInvite(roomCode = normalizeRoomCode(trimmed))
+        }
+        return runCatching {
+            val uri = java.net.URI(trimmed)
+            if (!uri.scheme.equals("coda", ignoreCase = true) ||
+                !uri.host.equals("join", ignoreCase = true)
+            ) {
+                return null
+            }
+            val queryParams = (uri.rawQuery ?: "")
+                .split('&')
+                .mapNotNull { pair ->
+                    val eq = pair.indexOf('=')
+                    if (eq <= 0) null
+                    else {
+                        val k = java.net.URLDecoder.decode(pair.substring(0, eq), StandardCharsets.UTF_8.name())
+                        val v = java.net.URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8.name())
+                        k.lowercase() to v
+                    }
+                }
+                .toMap()
+            val rawPathCode = uri.path?.trim('/')?.substringBefore('/')?.trim().orEmpty()
+            val candidateCode = rawPathCode.ifEmpty { queryParams["code"].orEmpty() }
+            val normalized = normalizeRoomCode(candidateCode)
+            if (!isValidRoomCode(normalized)) return null
+            DeepLinkInvite(
+                roomCode = normalized,
+                pin = queryParams["pin"]?.trim().orEmpty(),
+            )
+        }.getOrNull()
+    }
+
     /**
      * Derives an opaque MQTT topic path from SHA-256(roomCode + optional PIN) so neither
      * the room code nor the PIN is ever exposed in topic names on public brokers.
