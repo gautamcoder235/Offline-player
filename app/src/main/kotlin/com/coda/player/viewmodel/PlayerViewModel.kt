@@ -15,6 +15,7 @@ import com.coda.player.core.model.EqualizerPreset
 import com.coda.player.core.model.EqualizerState
 import com.coda.player.core.model.ListenTogetherCommandAction
 import com.coda.player.core.model.ListenTogetherReactionItem
+import com.coda.player.core.model.ListenTogetherRole
 import com.coda.player.core.model.ListenTogetherUiState
 import com.coda.player.core.model.LyricsDocument
 import com.coda.player.core.model.OnlineTrackResult
@@ -186,7 +187,8 @@ class PlayerViewModel(
 
                     if (track.id != activeOnlineTrackId) {
                         clearOnlineUpgradeTracking()
-                        if (track.isOnline) {
+                        val isLtGuest = listenTogetherCoordinator?.uiState?.value?.role == ListenTogetherRole.GUEST
+                        if (track.isOnline && !isLtGuest) {
                             ensureOnlineTrackUpgraded(track)
                         }
                     } else if (track.isOnline && !isActiveOnlineUpgraded && onlineUpgradeJob?.isActive != true && !track.needsFullStreamUpgrade()) {
@@ -217,6 +219,9 @@ class PlayerViewModel(
                 .map { queue -> peekNextUpcomingTrack(queue) }
                 .distinctUntilChangedBy { track -> "${track?.id.orEmpty()}|${track?.streamUrl.orEmpty()}" }
                 .collectLatest { nextTrack ->
+                    if (listenTogetherCoordinator?.uiState?.value?.role == ListenTogetherRole.GUEST) {
+                        return@collectLatest
+                    }
                     if (nextTrack == null || !nextTrack.needsFullStreamUpgrade()) {
                         if (nextTrack == null) {
                             nextPreloadJob?.cancel()
@@ -290,12 +295,22 @@ class PlayerViewModel(
         contextQueue: List<Track>? = null,
         sourcePlaylistId: String? = null,
     ) {
+        if (listenTogetherCoordinator?.uiState?.value?.role == ListenTogetherRole.GUEST) {
+            listenTogetherCoordinator.playTrackForRoom(track, contextQueue)
+            return
+        }
         clearOnlineUpgradeTracking()
         playbackController.playTrack(track, contextQueue, sourcePlaylistId)
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
 
     fun playQueueTrack(index: Int) {
+        if (listenTogetherCoordinator?.uiState?.value?.role == ListenTogetherRole.GUEST) {
+            queueState.value.userQueue.getOrNull(index)?.let {
+                listenTogetherCoordinator.playTrackForRoom(it)
+            }
+            return
+        }
         clearOnlineUpgradeTracking()
         playbackController.playQueueTrack(index)
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
@@ -396,6 +411,27 @@ class PlayerViewModel(
     fun addOnlineTrackToRoomQueue(track: OnlineTrackResult): Boolean =
         listenTogetherCoordinator?.addOnlineTrackToRoomQueue(track) ?: false
 
+    fun playRoomSong(result: RoomSongSearchResult): Boolean {
+        val local = result.localTrack
+        if (local != null) {
+            return listenTogetherCoordinator?.playTrackForRoom(local) ?: false
+        }
+        val online = result.onlineTrack ?: return false
+        return listenTogetherCoordinator?.playOnlineTrackForRoom(online) ?: false
+    }
+
+    fun queueRoomSong(result: RoomSongSearchResult): Boolean {
+        val local = result.localTrack
+        if (local != null) {
+            return listenTogetherCoordinator?.addTrackToRoomQueue(local) ?: false
+        }
+        val online = result.onlineTrack ?: return false
+        return listenTogetherCoordinator?.addOnlineTrackToRoomQueue(online) ?: false
+    }
+
+    suspend fun searchRoomSongs(query: String): List<RoomSongSearchResult> =
+        listenTogetherCoordinator?.searchSongsForRoom(query) ?: emptyList()
+
     fun dismissListenTogetherTrackWarning() {
         listenTogetherCoordinator?.dismissTrackWarning()
     }
@@ -418,30 +454,58 @@ class PlayerViewModel(
 
     fun playFreshRandom(contextTracks: List<Track> = emptyList()): Track? {
         val candidates = contextTracks.ifEmpty { libraryRepository.tracks.value }
-        return playbackController.playFreshRandom(candidates)
+        if (listenTogetherCoordinator?.uiState?.value?.role == ListenTogetherRole.GUEST) {
+            val chosen = candidates.randomOrNull() ?: return null
+            return if (listenTogetherCoordinator.playTrackForRoom(chosen, candidates)) chosen else null
+        }
+        val chosen = playbackController.playFreshRandom(candidates)
+        if (chosen != null) {
+            listenTogetherCoordinator?.notifyHostPlaybackChanged()
+        }
+        return chosen
     }
 
     fun enqueueNext(tracks: List<Track>) {
+        if (listenTogetherCoordinator?.uiState?.value?.role == ListenTogetherRole.GUEST) {
+            listenTogetherCoordinator.addTracksToRoomQueue(tracks)
+            return
+        }
         playbackController.enqueueNext(tracks)
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
 
     fun enqueueAdd(tracks: List<Track>) {
+        if (listenTogetherCoordinator?.uiState?.value?.role == ListenTogetherRole.GUEST) {
+            listenTogetherCoordinator.addTracksToRoomQueue(tracks)
+            return
+        }
         playbackController.enqueueAdd(tracks)
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
 
     fun reorderUserQueue(from: Int, to: Int) {
+        if (listenTogetherCoordinator?.uiState?.value?.role == ListenTogetherRole.GUEST) {
+            listenTogetherCoordinator.notifyGuestQueueEditUnsupported()
+            return
+        }
         playbackController.reorderUserQueue(from, to)
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
 
     fun removeFromQueue(queueId: String) {
+        if (listenTogetherCoordinator?.uiState?.value?.role == ListenTogetherRole.GUEST) {
+            listenTogetherCoordinator.notifyGuestQueueEditUnsupported()
+            return
+        }
         playbackController.removeFromQueue(queueId)
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
 
     fun clearUserQueue() {
+        if (listenTogetherCoordinator?.uiState?.value?.role == ListenTogetherRole.GUEST) {
+            listenTogetherCoordinator.notifyGuestQueueEditUnsupported()
+            return
+        }
         playbackController.clearUserQueue()
         listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
@@ -494,6 +558,10 @@ class PlayerViewModel(
         onlineTrack: OnlineTrackResult,
         contextTracks: List<Track>? = null,
     ) {
+        if (listenTogetherCoordinator?.uiState?.value?.role == ListenTogetherRole.GUEST) {
+            listenTogetherCoordinator.playOnlineTrackForRoom(onlineTrack, contextTracks)
+            return
+        }
         onlineUpgradeJob?.cancel()
 
         val cachedUrl = onlineTrack.cachedFullStreamUrl?.takeIf { it.isNotBlank() }
@@ -510,6 +578,7 @@ class PlayerViewModel(
                 contextQueue = contextTracks,
                 sourcePlaylistId = ONLINE_SEARCH_PLAYLIST_ID,
             )
+            listenTogetherCoordinator?.notifyHostPlaybackChanged()
             return
         }
 
@@ -522,6 +591,7 @@ class PlayerViewModel(
                 contextQueue = contextTracks,
                 sourcePlaylistId = ONLINE_SEARCH_PLAYLIST_ID,
             )
+            listenTogetherCoordinator?.notifyHostPlaybackChanged()
             launchBackgroundFullStreamUpgrade(onlineTrack, initialDomainTrack.id)
         } else {
             onlineUpgradeJob = viewModelScope.launch(ioDispatcher) {
@@ -535,6 +605,7 @@ class PlayerViewModel(
                             contextQueue = contextTracks,
                             sourcePlaylistId = ONLINE_SEARCH_PLAYLIST_ID,
                         )
+                        listenTogetherCoordinator?.notifyHostPlaybackChanged()
                     }
                 }
             }

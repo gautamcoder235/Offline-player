@@ -14,6 +14,8 @@ import com.coda.player.core.model.AppSettings
 import com.coda.player.core.model.AudioOutputDevice
 import com.coda.player.core.model.DownloadTaskState
 import com.coda.player.core.model.EqualizerState
+import com.coda.player.core.model.ListenTogetherRole
+import com.coda.player.core.model.ListenTogetherUiState
 import com.coda.player.core.model.LyricLine
 import com.coda.player.core.model.LyricsDocument
 import com.coda.player.core.model.OnlineTrackResult
@@ -33,6 +35,7 @@ import com.coda.player.core.online.DownloadCompletionEvent
 import com.coda.player.core.online.DownloaderRepository
 import com.coda.player.core.online.LyricsRepository
 import com.coda.player.core.online.OnlineSearchRepository
+import com.coda.player.viewmodel.ListenTogetherCoordinator
 import com.coda.player.viewmodel.OnlineAndSettingsViewModel
 import com.coda.player.viewmodel.PlayerViewModel
 import com.coda.player.viewmodel.PlayerViewModel.Companion.toDomainTrack
@@ -848,5 +851,55 @@ class PlayerAndOnlineViewModelTest {
         assertThat(vm.matchingLibraryTracks.first { it.size == 1 }).containsExactly(localSong)
         assertThat(vm.inLibraryResultIds.first { it.isNotEmpty() }).containsExactly("it_1")
         advanceUntilIdle()
+    }
+
+    @Test
+    fun listenTogetherGuest_playAndQueueCallsDelegateToCoordinatorInsteadOfPlayingLocally() = runTest {
+        val env = createMockPlayerEnv()
+        val ltState = MutableStateFlow(ListenTogetherUiState(role = ListenTogetherRole.GUEST, allowGuestControl = true))
+        val coordinator = mockk<ListenTogetherCoordinator>(relaxed = true) {
+            every { uiState } returns ltState
+            every { playTrackForRoom(any(), any()) } returns true
+            every { playOnlineTrackForRoom(any(), any()) } returns true
+            every { addTracksToRoomQueue(any()) } returns true
+        }
+        val vm = PlayerViewModel(
+            context = null,
+            playbackController = env.playbackController,
+            playlistRepository = env.playlistRepo,
+            libraryRepository = env.libraryRepo,
+            onlineSearchRepository = env.onlineSearchRepo,
+            lyricsRepository = env.lyricsRepo,
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            listenTogetherCoordinator = coordinator,
+        )
+
+        val localTrack = Track(
+            id = "loc_1",
+            filePath = "/music/song.mp3",
+            title = "Local Hit",
+            artist = "Band",
+            album = "Album",
+        )
+        val onlineTrack = OnlineTrackResult(
+            id = "yt_55",
+            trackName = "Online Hit",
+            artistName = "Artist",
+            albumName = "Single",
+            previewUrl = "https://cdn.example.com/p.m4a",
+            durationMs = 190_000L,
+        )
+
+        vm.playTrack(localTrack, listOf(localTrack))
+        vm.playOnlineTrackWithUpgrade(onlineTrack, listOf(localTrack))
+        vm.enqueueAdd(listOf(localTrack))
+        vm.playFreshRandom(listOf(localTrack))
+
+        verify(exactly = 0) { env.playbackController.playTrack(any(), any(), any()) }
+        verify(exactly = 0) { env.playbackController.enqueueAdd(any()) }
+        verify(exactly = 0) { env.playbackController.playFreshRandom(any()) }
+        verify(exactly = 2) { coordinator.playTrackForRoom(localTrack, listOf(localTrack)) }
+        verify(exactly = 1) { coordinator.playOnlineTrackForRoom(onlineTrack, listOf(localTrack)) }
+        verify(exactly = 1) { coordinator.addTracksToRoomQueue(listOf(localTrack)) }
     }
 }

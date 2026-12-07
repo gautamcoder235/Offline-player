@@ -9,11 +9,11 @@ import kotlin.math.roundToLong
  */
 object ListenTogetherSyncMath {
 
-    const val IGNORE_DRIFT_MS = 250L
-    const val SEEK_DRIFT_MS = 1_500L
-    const val NUDGE_RELEASE_HYSTERESIS_MS = 100L
-    const val NUDGE_SLOW_MULTIPLIER = 0.97f
-    const val NUDGE_FAST_MULTIPLIER = 1.03f
+    const val IGNORE_DRIFT_MS = 500L
+    const val SEEK_DRIFT_MS = 3_500L
+    const val NUDGE_RELEASE_HYSTERESIS_MS = 180L
+    const val NUDGE_SLOW_MULTIPLIER = 0.98f
+    const val NUDGE_FAST_MULTIPLIER = 1.02f
 
     data class RttClockSample(
         val rttMs: Long,
@@ -43,19 +43,27 @@ object ListenTogetherSyncMath {
     }
 
     /**
-     * Smooths RTT and clock offset across samples with an EWMA while rejecting extreme spikes.
+     * Smooths RTT and clock offset across samples with an NTP-style min-RTT filter so
+     * asymmetric MQTT broker spikes don't jitter the playback clock offset every 4s.
      */
     fun smoothClockEstimate(
         previousRttMs: Long?,
         previousOffsetMs: Long,
         hasPreviousSample: Boolean,
         sample: RttClockSample,
+        bestHealthyRttMs: Long = previousRttMs ?: sample.rttMs,
     ): RttClockSample {
         if (!hasPreviousSample || previousRttMs == null) {
             return sample
         }
-        // Down-weight sudden network spikes (>3x baseline RTT and >300ms)
-        val weight = if (sample.rttMs > maxOf(300L, previousRttMs * 3L)) 0.15 else 0.35
+        val baselineRtt = minOf(previousRttMs, bestHealthyRttMs).coerceAtLeast(20L)
+        val weight = when {
+            // High-RTT jitter spike (>3x baseline and >500ms, or absolute >1.2s): barely nudge offset
+            sample.rttMs > maxOf(500L, baselineRtt * 3L) || sample.rttMs > 1_200L -> 0.05
+            // Cleaner/lower-RTT path than prior baseline: trust more strongly (symmetric NTP path)
+            sample.rttMs <= baselineRtt + 40L -> 0.45
+            else -> 0.25
+        }
         val smoothedRtt = ((1.0 - weight) * previousRttMs + weight * sample.rttMs).roundToLong().coerceAtLeast(0L)
         val smoothedOffset = ((1.0 - weight) * previousOffsetMs + weight * sample.clockOffsetMs).roundToLong()
         return RttClockSample(rttMs = smoothedRtt, clockOffsetMs = smoothedOffset)

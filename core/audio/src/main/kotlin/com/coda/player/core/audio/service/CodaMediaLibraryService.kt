@@ -30,6 +30,7 @@ import com.coda.player.core.audio.PlaybackController.Companion.resolvePlaybackUr
 import com.coda.player.core.database.dao.LibraryDao
 import com.coda.player.core.database.dao.PlaylistDao
 import com.coda.player.core.database.mapper.toDomain
+import com.coda.player.core.model.ListenTogetherCommandAction
 import com.coda.player.core.model.PlaybackUiState
 import com.coda.player.core.model.RepeatMode
 import com.coda.player.core.model.Track
@@ -345,31 +346,45 @@ class CodaMediaLibraryService : MediaLibraryService() {
         }
 
         override fun play() {
-            playbackController.play()
+            if (!playbackController.handleExternalMediaCommand(ListenTogetherCommandAction.PLAY)) {
+                playbackController.play()
+            }
         }
 
         override fun pause() {
-            playbackController.pause()
+            if (!playbackController.handleExternalMediaCommand(ListenTogetherCommandAction.PAUSE)) {
+                playbackController.pause()
+            }
         }
 
         override fun seekTo(positionMs: Long) {
-            playbackController.seekTo(positionMs)
+            if (!playbackController.handleExternalMediaCommand(ListenTogetherCommandAction.SEEK, positionMs)) {
+                playbackController.seekTo(positionMs)
+            }
         }
 
         override fun seekToNext() {
-            playbackController.next()
+            if (!playbackController.handleExternalMediaCommand(ListenTogetherCommandAction.NEXT)) {
+                playbackController.next()
+            }
         }
 
         override fun seekToNextMediaItem() {
-            playbackController.next()
+            if (!playbackController.handleExternalMediaCommand(ListenTogetherCommandAction.NEXT)) {
+                playbackController.next()
+            }
         }
 
         override fun seekToPrevious() {
-            playbackController.previous()
+            if (!playbackController.handleExternalMediaCommand(ListenTogetherCommandAction.PREVIOUS)) {
+                playbackController.previous()
+            }
         }
 
         override fun seekToPreviousMediaItem() {
-            playbackController.previous()
+            if (!playbackController.handleExternalMediaCommand(ListenTogetherCommandAction.PREVIOUS)) {
+                playbackController.previous()
+            }
         }
 
         override fun hasNextMediaItem(): Boolean {

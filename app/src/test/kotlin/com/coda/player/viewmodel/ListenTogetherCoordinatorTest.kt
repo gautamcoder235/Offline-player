@@ -6,6 +6,7 @@ import com.coda.player.core.database.SettingsRepository
 import com.coda.player.core.library.LibraryRepository
 import com.coda.player.core.model.AppSettings
 import com.coda.player.core.model.ListenTogetherCommandAction
+import com.coda.player.core.model.ListenTogetherReactionKind
 import com.coda.player.core.model.ListenTogetherRole
 import com.coda.player.core.model.ListenTogetherStatePayload
 import com.coda.player.core.model.ListenTogetherWireMessage
@@ -189,7 +190,7 @@ class ListenTogetherCoordinatorTest {
             verify(exactly = 0) { env.playbackController.seekTo(any()) }
             verify(exactly = 0) { env.playbackController.setTransientSyncSpeed(any()) }
 
-            // 2. Medium drift (+600ms behind host): nudges speed to 1.03x
+            // 2. Medium drift (+600ms behind host): nudges speed to 1.02x smoothly without seeking
             env.coordinator.applyIncomingHostState(
                 ListenTogetherStatePayload(
                     seq = 2L,
@@ -200,10 +201,10 @@ class ListenTogetherCoordinatorTest {
                     sentAtEpochMs = nowMs,
                 ),
             )
-            verify(exactly = 1) { env.playbackController.setTransientSyncSpeed(1.03f) }
+            verify(exactly = 1) { env.playbackController.setTransientSyncSpeed(1.02f) }
             assertThat(env.coordinator.uiState.value.isSpeedNudging).isTrue()
 
-            // 3. Large drift (> 1500ms): seeks to expectedPos and restores 1.0x speed
+            // 3. Explicit Host scrub (+14.4s jump): seeks to expectedPos and restores 1.0x speed
             env.coordinator.applyIncomingHostState(
                 ListenTogetherStatePayload(
                     seq = 3L,
@@ -501,6 +502,464 @@ class ListenTogetherCoordinatorTest {
         } finally {
             hostToastJob.cancel()
             envHost.coordinator.leaveRoom()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun coordinator_playCommandSearchInstantPlayAndSkipFollowsMajorityVote() = runTest {
+        var nowMs = 10_000L
+        val localMidnight = Track(
+            id = "loc_mid",
+            filePath = "/music/midnight_local.mp3",
+            title = "Midnight City",
+            artist = "M83",
+            album = "Hurry Up",
+            durationSec = 244.0,
+            isOnline = false,
+        )
+        val onlineHit = OnlineTrackResult(
+            id = "yt_mid_99",
+            trackName = "Midnight Rain",
+            artistName = "Taylor",
+            albumName = "Midnights",
+            previewUrl = "https://cdn.example.com/midnight_rain.m4a",
+            durationMs = 175_000L,
+        )
+        val envHost = createCoordinatorEnv(localTracks = listOf(localMidnight), nowMsProvider = { nowMs })
+        coEvery {
+            envHost.onlineRepo.search(query = "midnight", limit = 10)
+        } returns Result.success(listOf(onlineHit))
+        coEvery {
+            envHost.onlineRepo.resolveFullStreamUrl(any())
+        } returns Result.success("https://cdn.example.com/full_stream.m4a")
+
+        val results = envHost.coordinator.searchSongsForRoom("midnight")
+        assertThat(results).hasSize(2)
+        assertThat(results.first().isLocal).isTrue()
+        assertThat(results.first().title).isEqualTo("Midnight City")
+        assertThat(results.last().isLocal).isFalse()
+        assertThat(results.last().onlineTrack?.id).isEqualTo("yt_mid_99")
+
+        val roomCode = envHost.coordinator.hostRoom()
+        try {
+            runCurrent()
+            // Host instant-playing an online track via /play calls playTrack & logs chat event
+            assertThat(envHost.coordinator.playOnlineTrackForRoom(onlineHit)).isTrue()
+            runCurrent()
+            verify(exactly = 1) {
+                envHost.playbackController.playTrack(
+                    match { it.title == "Midnight Rain" && it.isOnline },
+                    contextQueue = null,
+                    sourcePlaylistId = ListenTogetherCoordinator.LISTEN_TOGETHER_PLAYLIST_ID,
+                    startPositionMs = 0L,
+                    autoPlay = true,
+                )
+            }
+            assertThat(
+                envHost.coordinator.uiState.value.reactions.any {
+                    it.kind == ListenTogetherReactionKind.SYSTEM_TRACK &&
+                        it.message.contains("Midnight Rain")
+                },
+            ).isTrue()
+
+            // Inject 2 guests so active listener count = 3 (majority threshold = 2)
+            val key = com.coda.player.core.online.listentogether.ListenTogetherCrypto.deriveAesKey(roomCode)
+            val topic = com.coda.player.core.online.listentogether.ListenTogetherCrypto.deriveTopicId(roomCode)
+            suspend fun sendEncrypted(msg: ListenTogetherWireMessage) {
+                val json = kotlinx.serialization.json.Json.encodeToString(ListenTogetherWireMessage.serializer(), msg)
+                envHost.transport.incomingPayloads.tryEmit(
+                    com.coda.player.core.online.listentogether.ListenTogetherCrypto.encrypt(
+                        key = key,
+                        plaintext = json.toByteArray(),
+                        aad = topic.toByteArray(),
+                    ),
+                )
+                runCurrent()
+            }
+            sendEncrypted(ListenTogetherWireMessage.Join(peerId = "g1", displayName = "Alex", sentAtMs = nowMs))
+            sendEncrypted(ListenTogetherWireMessage.Join(peerId = "g2", displayName = "Sam", sentAtMs = nowMs))
+
+            // 1st guest /skip vote (1/3) must NOT skip yet; Host's 2nd vote (2/3 -> >50%) skips
+            sendEncrypted(ListenTogetherWireMessage.VoteSkip(peerId = "g1", displayName = "Alex", sentAtMs = nowMs))
+            verify(exactly = 0) { envHost.playbackController.next() }
+            assertThat(envHost.coordinator.voteSkip()).isTrue()
+            runCurrent()
+            verify(exactly = 1) { envHost.playbackController.next() }
+
+            // Guest PLAY_TRACK obeys allowGuestControl
+            val playCmd = ListenTogetherWireMessage.ControlCommand(
+                peerId = "g1",
+                displayName = "Alex",
+                action = ListenTogetherCommandAction.PLAY_TRACK,
+                queueItem = SyncedQueueItem(
+                    onlineId = "yt_guest_play",
+                    title = "Guest Choice",
+                    artist = "Artist",
+                    previewUrl = "https://cdn.example.com/guest.m4a",
+                    durationMs = 180_000L,
+                ),
+                sentAtMs = nowMs,
+            )
+            sendEncrypted(playCmd)
+            verify(exactly = 0) {
+                envHost.playbackController.playTrack(
+                    match { it.title == "Guest Choice" },
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                )
+            }
+            envHost.coordinator.setAllowGuestControl(true)
+            sendEncrypted(playCmd)
+            verify(exactly = 1) {
+                envHost.playbackController.playTrack(
+                    match { it.title == "Guest Choice" && it.isOnline },
+                    contextQueue = null,
+                    sourcePlaylistId = ListenTogetherCoordinator.LISTEN_TOGETHER_PLAYLIST_ID,
+                    startPositionMs = 0L,
+                    autoPlay = true,
+                )
+            }
+        } finally {
+            envHost.coordinator.leaveRoom()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun guestDoesNotRepeatedlySeekResetWhileBufferingAndCancelsStaleTransitionOnBounceBack() = runTest {
+        val nowMs = 50_000L
+        val trackA = Track(
+            id = "lib_a",
+            filePath = "/music/a.mp3",
+            title = "Track Alpha",
+            artist = "Band A",
+            album = "Album",
+            durationSec = 200.0,
+        )
+        val env = createCoordinatorEnv(localTracks = listOf(trackA), nowMsProvider = { nowMs })
+        // Slow online resolution for Track Beta so we can bounce back to Track Alpha mid-flight
+        val deferredGate = kotlinx.coroutines.CompletableDeferred<Result<String>>()
+        coEvery {
+            env.onlineRepo.resolveFullStreamUrl(match { it.trackName == "Track Beta" })
+        } coAnswers { deferredGate.await() }
+
+        env.playbackState.value = PlaybackUiState(
+            currentTrack = trackA,
+            isPlaying = true,
+            isBuffering = true,
+            positionMs = 1_000L,
+            durationMs = 200_000L,
+        )
+        assertThat(env.coordinator.joinRoom("CODA-BUFF-5678")).isTrue()
+        try {
+            runCurrent()
+
+            // While Guest is actively buffering Track Alpha, moderate drift (2.5s) must NOT seek-reset
+            env.coordinator.applyIncomingHostState(
+                ListenTogetherStatePayload(
+                    seq = 1L,
+                    hostId = "remote_host",
+                    track = SyncedTrackInfo(title = "Track Alpha", artist = "Band A", durationMs = 200_000L),
+                    isPlaying = true,
+                    positionMs = 3_500L,
+                    sentAtEpochMs = nowMs,
+                ),
+            )
+            verify(exactly = 0) { env.playbackController.seekTo(any()) }
+
+            // Once buffering finishes, observeGuestPostBufferSync catches up smoothly via 1.02x nudge without re-seeking
+            env.playbackState.value = env.playbackState.value.copy(isBuffering = false)
+            runCurrent()
+            verify(exactly = 0) { env.playbackController.seekTo(any()) }
+            verify(atLeast = 1) { env.playbackController.setTransientSyncSpeed(1.02f) }
+
+            // Host switches to Track Beta (async resolve in-flight), then bounces back to Track Alpha
+            env.coordinator.applyIncomingHostState(
+                ListenTogetherStatePayload(
+                    seq = 2L,
+                    hostId = "remote_host",
+                    track = SyncedTrackInfo(title = "Track Beta", artist = "Band B", durationMs = 180_000L),
+                    isPlaying = true,
+                    positionMs = 500L,
+                    sentAtEpochMs = nowMs,
+                ),
+            )
+            runCurrent()
+            env.coordinator.applyIncomingHostState(
+                ListenTogetherStatePayload(
+                    seq = 3L,
+                    hostId = "remote_host",
+                    track = SyncedTrackInfo(title = "Track Alpha", artist = "Band A", durationMs = 200_000L),
+                    isPlaying = true,
+                    positionMs = 10_000L,
+                    sentAtEpochMs = nowMs,
+                ),
+            )
+            deferredGate.complete(Result.success("https://cdn.example.com/beta.m4a"))
+            runCurrent()
+
+            // Stale Beta transition was cancelled; Track Alpha caught up instead
+            verify(exactly = 0) {
+                env.playbackController.playTrack(
+                    match { it.title == "Track Beta" },
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                )
+            }
+            verify(atLeast = 1) { env.playbackController.seekTo(10_000L) }
+        } finally {
+            if (!deferredGate.isCompleted) {
+                deferredGate.complete(Result.failure(RuntimeException("cancelled")))
+            }
+            env.coordinator.leaveRoom()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun keepaliveHeartbeatsEvery5sDoNotStutterSeekOnModerateOrSingleSpikeDrift() = runTest {
+        var nowMs = 100_000L
+        val track = Track(
+            id = "lib_keepalive",
+            filePath = "/music/keepalive.mp3",
+            title = "Smooth Flow",
+            artist = "Band",
+            album = "Album",
+            durationSec = 240.0,
+        )
+        val env = createCoordinatorEnv(localTracks = listOf(track), nowMsProvider = { nowMs })
+        env.playbackState.value = PlaybackUiState(
+            currentTrack = track,
+            isPlaying = true,
+            positionMs = 20_000L,
+            durationMs = 240_000L,
+        )
+        assertThat(env.coordinator.joinRoom("CODA-KEEP-1111")).isTrue()
+        try {
+            runCurrent()
+
+            // Simulate 3 successive 5s keepalive heartbeats with 1.8s drift (within 500..3500ms)
+            for (step in 1L..3L) {
+                nowMs += 5_000L
+                val guestPos = 20_000L + step * 5_000L
+                env.playbackState.value = env.playbackState.value.copy(positionMs = guestPos)
+                env.coordinator.applyIncomingHostState(
+                    ListenTogetherStatePayload(
+                        seq = step,
+                        hostId = "remote_host",
+                        track = SyncedTrackInfo(title = "Smooth Flow", artist = "Band", durationMs = 240_000L),
+                        isPlaying = true,
+                        positionMs = guestPos + 1_800L,
+                        sentAtEpochMs = nowMs,
+                        isKeepalive = true,
+                    ),
+                )
+            }
+            verify(exactly = 0) { env.playbackController.seekTo(any()) }
+            verify(atLeast = 1) { env.playbackController.setTransientSyncSpeed(1.02f) }
+
+            // Single noisy keepalive spike (+3.8s > 3.5s) nudges instead of seeking immediately
+            nowMs += 5_000L
+            env.playbackState.value = env.playbackState.value.copy(positionMs = 40_000L)
+            env.coordinator.applyIncomingHostState(
+                ListenTogetherStatePayload(
+                    seq = 4L,
+                    hostId = "remote_host",
+                    track = SyncedTrackInfo(title = "Smooth Flow", artist = "Band", durationMs = 240_000L),
+                    isPlaying = true,
+                    positionMs = 43_800L,
+                    sentAtEpochMs = nowMs,
+                    isKeepalive = true,
+                ),
+            )
+            verify(exactly = 0) { env.playbackController.seekTo(any()) }
+
+            // 2nd consecutive heartbeat still >3.5s confirms sustained macro desync -> seeks cleanly
+            nowMs += 5_000L
+            env.playbackState.value = env.playbackState.value.copy(positionMs = 45_000L)
+            env.coordinator.applyIncomingHostState(
+                ListenTogetherStatePayload(
+                    seq = 5L,
+                    hostId = "remote_host",
+                    track = SyncedTrackInfo(title = "Smooth Flow", artist = "Band", durationMs = 240_000L),
+                    isPlaying = true,
+                    positionMs = 48_800L,
+                    sentAtEpochMs = nowMs,
+                    isKeepalive = true,
+                ),
+            )
+            verify(exactly = 1) { env.playbackController.seekTo(48_800L) }
+        } finally {
+            env.coordinator.leaveRoom()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun guestSyncsLiveUserQueueAndContextQueueWhileOnSameTrack_andRelaysSongSelectionWithContext() = runTest {
+        val nowMs = 70_000L
+        val trackA = Track(
+            id = "lib_q_a",
+            filePath = "/music/qa.mp3",
+            title = "Song A",
+            artist = "Artist A",
+            album = "Album",
+            durationSec = 200.0,
+        )
+        val env = createCoordinatorEnv(localTracks = listOf(trackA), nowMsProvider = { nowMs })
+        env.playbackState.value = PlaybackUiState(
+            currentTrack = trackA,
+            isPlaying = true,
+            positionMs = 15_000L,
+            durationMs = 200_000L,
+        )
+        assertThat(env.coordinator.joinRoom("CODA-QUEU-7777")).isTrue()
+        try {
+            runCurrent()
+
+            // While still on Song A, Host updates queue -> Guest syncs userQueue & contextQueue live
+            val syncedQueuePayload = listOf(
+                SyncedQueueItem(
+                    onlineId = "yt_q1",
+                    title = "Queued Hit",
+                    artist = "DJ",
+                    durationMs = 180_000L,
+                    isUserQueued = true,
+                ),
+                SyncedQueueItem(
+                    onlineId = "yt_ctx1",
+                    title = "Next From Mix",
+                    artist = "Producer",
+                    durationMs = 210_000L,
+                    isUserQueued = false,
+                ),
+            )
+            val syncState1 = ListenTogetherStatePayload(
+                seq = 1L,
+                hostId = "remote_host",
+                track = SyncedTrackInfo(title = "Song A", artist = "Artist A", durationMs = 200_000L),
+                isPlaying = true,
+                positionMs = 15_100L,
+                sentAtEpochMs = nowMs,
+                allowGuestControl = false,
+                queue = syncedQueuePayload,
+            )
+            env.coordinator.applyIncomingHostState(syncState1)
+            verify(exactly = 1) {
+                env.playbackController.replaceSyncedQueues(
+                    activeTrack = trackA,
+                    userQueue = match { it.map { t -> t.title } == listOf("Queued Hit") },
+                    contextQueue = match { it.map { t -> t.title } == listOf("Song A", "Next From Mix") },
+                )
+            }
+
+            // Repeating same queue in heartbeat does not re-trigger replaceSyncedQueues
+            env.coordinator.applyIncomingHostState(syncState1.copy(seq = 2L, isKeepalive = true))
+            verify(exactly = 1) { env.playbackController.replaceSyncedQueues(any(), any(), any()) }
+
+            // In Host-only mode, Guest trying to play another track is blocked & never plays locally
+            val trackB = OnlineTrackResult(
+                id = "yt_b",
+                trackName = "Track B",
+                artistName = "Singer B",
+                albumName = "Album B",
+                previewUrl = "https://cdn.example.com/b.m4a",
+                durationMs = 190_000L,
+            )
+            assertThat(env.coordinator.playOnlineTrackForRoom(trackB)).isFalse()
+
+            // Enable Guest Control via encrypted StateSync (mirrors real Host -> Guest MQTT update)
+            val key = com.coda.player.core.online.listentogether.ListenTogetherCrypto.deriveAesKey("CODA-QUEU-7777")
+            val topic = com.coda.player.core.online.listentogether.ListenTogetherCrypto.deriveTopicId("CODA-QUEU-7777").toByteArray()
+            val syncJson = kotlinx.serialization.json.Json.encodeToString(
+                ListenTogetherWireMessage.serializer(),
+                ListenTogetherWireMessage.StateSync(syncState1.copy(seq = 3L, allowGuestControl = true)),
+            )
+            env.transport.incomingPayloads.tryEmit(
+                com.coda.player.core.online.listentogether.ListenTogetherCrypto.encrypt(
+                    key = key,
+                    plaintext = syncJson.toByteArray(),
+                    aad = topic,
+                ),
+            )
+            runCurrent()
+            assertThat(env.coordinator.uiState.value.allowGuestControl).isTrue()
+            val trackC = OnlineTrackResult(
+                id = "yt_c",
+                trackName = "Track C",
+                artistName = "Singer C",
+                albumName = "Album C",
+                previewUrl = "https://cdn.example.com/c.m4a",
+                durationMs = 200_000L,
+            )
+            val beforePub = env.transport.publishedPayloads.size
+            val domainB = with(PlayerViewModel.Companion) { trackB.toDomainTrack() }
+            val domainC = with(PlayerViewModel.Companion) { trackC.toDomainTrack() }
+            assertThat(env.coordinator.playTrackForRoom(domainB, listOf(domainB, domainC))).isTrue()
+            assertThat(env.transport.publishedPayloads.size).isEqualTo(beforePub + 1)
+
+            // Verify Host decodes and starts Track B with full 2-track contextQueue
+            val hostEnv = createCoordinatorEnv(localTracks = emptyList(), nowMsProvider = { nowMs })
+            coEvery {
+                hostEnv.onlineRepo.resolveFullStreamUrl(any())
+            } returns Result.success("https://cdn.example.com/full_b.m4a")
+            hostEnv.coordinator.hostRoom()
+            try {
+                runCurrent()
+                hostEnv.coordinator.setAllowGuestControl(true)
+                runCurrent()
+                hostEnv.coordinator.handleHostControlCommand(
+                    ListenTogetherWireMessage.ControlCommand(
+                        peerId = "g1",
+                        displayName = "Alex",
+                        action = ListenTogetherCommandAction.PLAY_TRACK,
+                        queueItem = SyncedQueueItem(
+                            onlineId = "yt_b",
+                            title = "Track B",
+                            artist = "Singer B",
+                            previewUrl = "https://cdn.example.com/b.m4a",
+                            durationMs = 190_000L,
+                        ),
+                        contextQueue = listOf(
+                            SyncedQueueItem(
+                                onlineId = "yt_b",
+                                title = "Track B",
+                                artist = "Singer B",
+                                previewUrl = "https://cdn.example.com/b.m4a",
+                                durationMs = 190_000L,
+                            ),
+                            SyncedQueueItem(
+                                onlineId = "yt_c",
+                                title = "Track C",
+                                artist = "Singer C",
+                                previewUrl = "https://cdn.example.com/c.m4a",
+                                durationMs = 200_000L,
+                            ),
+                        ),
+                        sentAtMs = nowMs,
+                    ),
+                )
+                runCurrent()
+                verify(exactly = 1) {
+                    hostEnv.playbackController.playTrack(
+                        match { it.title == "Track B" && it.isOnline },
+                        contextQueue = match { it?.map { t -> t.title } == listOf("Track B", "Track C") },
+                        sourcePlaylistId = ListenTogetherCoordinator.LISTEN_TOGETHER_PLAYLIST_ID,
+                        startPositionMs = 0L,
+                        autoPlay = true,
+                    )
+                }
+            } finally {
+                hostEnv.coordinator.leaveRoom()
+                runCurrent()
+            }
+        } finally {
+            env.coordinator.leaveRoom()
             runCurrent()
         }
     }

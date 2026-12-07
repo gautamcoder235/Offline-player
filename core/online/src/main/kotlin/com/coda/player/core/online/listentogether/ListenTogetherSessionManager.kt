@@ -4,6 +4,7 @@ import com.coda.player.core.model.ListenTogetherCommandAction
 import com.coda.player.core.model.ListenTogetherConnectionState
 import com.coda.player.core.model.ListenTogetherPeerInfo
 import com.coda.player.core.model.ListenTogetherReactionItem
+import com.coda.player.core.model.ListenTogetherReactionKind
 import com.coda.player.core.model.ListenTogetherRole
 import com.coda.player.core.model.ListenTogetherStatePayload
 import com.coda.player.core.model.ListenTogetherTrackWarning
@@ -106,7 +107,11 @@ class ListenTogetherSessionManager(
     private val seenReactionIds = LinkedHashSet<String>()
 
     private var hasClockSample = false
+    private var bestHealthyRttMs: Long = Long.MAX_VALUE
     private var lastHostActivityAtMs: Long = 0L
+    private var hasInitialPeerSnapshot = false
+    private var wasDisconnectedOrReconnecting = false
+    private var lastChatTrackSig: String = ""
 
     @Volatile
     private var customDisplayName: String = ""
@@ -299,6 +304,7 @@ class ListenTogetherSessionManager(
     fun kickPeer(targetPeerId: String) {
         val cur = _uiState.value
         if (cur.role != ListenTogetherRole.HOST || targetPeerId == localPeerId) return
+        val targetPeer = activeListeners[targetPeerId] ?: return
         kickedPeers.add(targetPeerId)
         activeListeners.remove(targetPeerId)
         currentSkipVotes.remove(targetPeerId)
@@ -314,6 +320,11 @@ class ListenTogetherSessionManager(
         _uiState.value = _uiState.value.copy(
             kickedPeerIds = kickedPeers.toSet(),
             pendingAuxRequests = updatedAux,
+        )
+        recordSystemChatEvent(
+            text = "${targetPeer.displayName.ifBlank { "Listener" }} removed",
+            kind = ListenTogetherReactionKind.SYSTEM_LEAVE,
+            broadcast = true,
         )
         refreshHostRosterAndVotes(timeProviderMs())
         hostStateProvider?.invoke()?.let(::publishHostState)
@@ -361,6 +372,7 @@ class ListenTogetherSessionManager(
         lastAppliedHostSeq = 0L
         lastHostActivityAtMs = nowMs
         hasClockSample = false
+        bestHealthyRttMs = Long.MAX_VALUE
         val updatedPeers = cur.peers.map { peer ->
             peer.copy(isHost = peer.peerId == targetPeerId)
         }
@@ -391,6 +403,15 @@ class ListenTogetherSessionManager(
                 currentSkipVotes.remove(localPeerId)
             }
             refreshHostRosterAndVotes(timeProviderMs())
+            val updated = _uiState.value
+            val reached = updated.skipVotes.size >= updated.requiredSkipVotes.coerceAtLeast(1)
+            if (nextVoting && !reached) {
+                recordSystemChatEvent(
+                    text = "⏭ ${effectiveDisplayName()} voted to skip (${updated.skipVotes.size}/${updated.requiredSkipVotes})",
+                    kind = ListenTogetherReactionKind.SYSTEM_SKIP,
+                    broadcast = true,
+                )
+            }
             checkSkipThresholdAndNotify()
             hostStateProvider?.invoke()?.let(::publishHostState)
             return true
@@ -419,6 +440,7 @@ class ListenTogetherSessionManager(
         positionMs: Long? = null,
         speed: Float? = null,
         queueItem: SyncedQueueItem? = null,
+        contextQueue: List<SyncedQueueItem> = emptyList(),
     ): Boolean {
         val cur = _uiState.value
         if (cur.role != ListenTogetherRole.GUEST) return false
@@ -433,6 +455,7 @@ class ListenTogetherSessionManager(
                 positionMs = positionMs,
                 speed = speed,
                 queueItem = queueItem,
+                contextQueue = contextQueue,
                 sentAtMs = timeProviderMs(),
             ),
         )
@@ -526,6 +549,13 @@ class ListenTogetherSessionManager(
         if (trackSig != lastSyncedTrackSignature) {
             lastSyncedTrackSignature = trackSig
             currentSkipVotes.clear()
+            if (snapshot.track != null && trackSig != lastChatTrackSig) {
+                lastChatTrackSig = trackSig
+                recordSystemChatEvent(
+                    text = "♪ ${snapshot.track?.title.orEmpty()} — ${snapshot.track?.artist.orEmpty()}",
+                    kind = ListenTogetherReactionKind.SYSTEM_TRACK,
+                )
+            }
         }
         val nowMs = timeProviderMs()
         refreshHostRosterAndVotes(nowMs)
@@ -593,6 +623,8 @@ class ListenTogetherSessionManager(
                     }
                     is TransportConnectionEvent.Connected -> {
                         lastHostActivityAtMs = timeProviderMs()
+                        val recovered = wasDisconnectedOrReconnecting
+                        wasDisconnectedOrReconnecting = false
                         _uiState.value = cur.copy(
                             connectionState = ListenTogetherConnectionState.CONNECTED,
                             activeBrokerUrl = event.brokerUrl,
@@ -604,6 +636,12 @@ class ListenTogetherSessionManager(
                             },
                             errorMessage = null,
                         )
+                        if (recovered) {
+                            recordSystemChatEvent(
+                                text = "Reconnected",
+                                kind = ListenTogetherReactionKind.SYSTEM_JOIN,
+                            )
+                        }
                         if (cur.role == ListenTogetherRole.GUEST) {
                             sendJoinAndPing()
                         } else if (cur.role == ListenTogetherRole.HOST) {
@@ -611,6 +649,13 @@ class ListenTogetherSessionManager(
                         }
                     }
                     is TransportConnectionEvent.Reconnecting -> {
+                        if (!wasDisconnectedOrReconnecting) {
+                            wasDisconnectedOrReconnecting = true
+                            recordSystemChatEvent(
+                                text = "Disconnected • Reconnecting…",
+                                kind = ListenTogetherReactionKind.SYSTEM_DISCONNECT,
+                            )
+                        }
                         _uiState.value = cur.copy(
                             connectionState = ListenTogetherConnectionState.RECONNECTING,
                             activeBrokerUrl = event.brokerUrl,
@@ -630,6 +675,13 @@ class ListenTogetherSessionManager(
                     }
                     TransportConnectionEvent.Disconnected -> {
                         if (cur.isActive) {
+                            if (!wasDisconnectedOrReconnecting) {
+                                wasDisconnectedOrReconnecting = true
+                                recordSystemChatEvent(
+                                    text = "Disconnected",
+                                    kind = ListenTogetherReactionKind.SYSTEM_DISCONNECT,
+                                )
+                            }
                             _uiState.value = cur.copy(
                                 connectionState = ListenTogetherConnectionState.DISCONNECTED,
                                 statusMessage = "Disconnected",
@@ -679,6 +731,8 @@ class ListenTogetherSessionManager(
                 if (payload.seq <= lastAppliedHostSeq) return
                 lastAppliedHostSeq = payload.seq
                 lastHostActivityAtMs = nowMs
+                val wasHostDisconnected = cur.isHostReconnecting
+                val prevPeers = cur.peers
                 val totalActive = payload.peers.size.coerceAtLeast(1)
                 val requiredVotes = (totalActive / 2) + 1
                 val voteSet = payload.skipVotes.toSet()
@@ -709,6 +763,38 @@ class ListenTogetherSessionManager(
                     requiredSkipVotes = requiredVotes,
                     statusMessage = nextStatus,
                 )
+                if (wasHostDisconnected) {
+                    recordSystemChatEvent(
+                        text = "Host reconnected",
+                        kind = ListenTogetherReactionKind.SYSTEM_JOIN,
+                    )
+                }
+                if (!hasInitialPeerSnapshot) {
+                    hasInitialPeerSnapshot = true
+                } else {
+                    val prevIds = prevPeers.mapTo(HashSet()) { it.peerId }
+                    val newIds = payload.peers.mapTo(HashSet()) { it.peerId }
+                    payload.peers.filter { it.peerId !in prevIds && it.peerId != localPeerId }.forEach { added ->
+                        recordSystemChatEvent(
+                            text = "${added.displayName.ifBlank { "Listener" }} joined",
+                            kind = ListenTogetherReactionKind.SYSTEM_JOIN,
+                        )
+                    }
+                    prevPeers.filter { it.peerId !in newIds && it.peerId != localPeerId }.forEach { removed ->
+                        recordSystemChatEvent(
+                            text = "${removed.displayName.ifBlank { "Listener" }} left",
+                            kind = ListenTogetherReactionKind.SYSTEM_LEAVE,
+                        )
+                    }
+                }
+                val trackSig = "${payload.track?.title.orEmpty()}|${payload.track?.artist.orEmpty()}|${payload.track?.onlineId.orEmpty()}"
+                if (payload.track != null && trackSig != lastChatTrackSig) {
+                    lastChatTrackSig = trackSig
+                    recordSystemChatEvent(
+                        text = "♪ ${payload.track?.title.orEmpty()} — ${payload.track?.artist.orEmpty()}",
+                        kind = ListenTogetherReactionKind.SYSTEM_TRACK,
+                    )
+                }
                 _incomingStateSyncs.tryEmit(payload)
             }
             is ListenTogetherWireMessage.Ping -> {
@@ -757,8 +843,12 @@ class ListenTogetherSessionManager(
                     previousOffsetMs = cur.clockOffsetMs,
                     hasPreviousSample = hasClockSample,
                     sample = sample,
+                    bestHealthyRttMs = bestHealthyRttMs,
                 )
                 hasClockSample = true
+                if (sample.rttMs < bestHealthyRttMs) {
+                    bestHealthyRttMs = sample.rttMs
+                }
                 _uiState.value = _uiState.value.copy(
                     rttMs = smoothed.rttMs,
                     clockOffsetMs = smoothed.clockOffsetMs,
@@ -790,12 +880,16 @@ class ListenTogetherSessionManager(
                     return
                 }
                 val peerName = msg.displayName.trim().ifBlank { "Listener ${msg.peerId.take(4).uppercase()}" }
+                val isNewJoin = !activeListeners.containsKey(msg.peerId)
                 activeListeners[msg.peerId] = ListenTogetherPeerInfo(
                     peerId = msg.peerId,
                     displayName = peerName,
                     isHost = false,
                     lastSeenAtMs = nowMs,
                 )
+                if (isNewJoin) {
+                    recordSystemChatEvent("$peerName joined", ListenTogetherReactionKind.SYSTEM_JOIN)
+                }
                 refreshHostRosterAndVotes(nowMs)
                 _guestJoinedEvents.tryEmit(msg.peerId)
                 hostStateProvider?.invoke()?.let(::publishHostState)
@@ -803,14 +897,21 @@ class ListenTogetherSessionManager(
             is ListenTogetherWireMessage.Leave -> {
                 if (msg.peerId == localPeerId) return
                 if (cur.role == ListenTogetherRole.HOST && !msg.isHost) {
-                    activeListeners.remove(msg.peerId)
+                    val leftPeer = activeListeners.remove(msg.peerId)
                     currentSkipVotes.remove(msg.peerId)
                     _uiState.value = _uiState.value.copy(
                         pendingAuxRequests = _uiState.value.pendingAuxRequests.filterNot { it.peerId == msg.peerId },
                     )
+                    if (leftPeer != null) {
+                        recordSystemChatEvent(
+                            text = "${leftPeer.displayName.ifBlank { "Listener" }} left",
+                            kind = ListenTogetherReactionKind.SYSTEM_LEAVE,
+                        )
+                    }
                     refreshHostRosterAndVotes(nowMs)
                     hostStateProvider?.invoke()?.let(::publishHostState)
                 } else if (cur.role == ListenTogetherRole.GUEST && msg.isHost) {
+                    recordSystemChatEvent("Host ended session", ListenTogetherReactionKind.SYSTEM_DISCONNECT)
                     _hostEndedEvents.tryEmit(Unit)
                     leaveRoom()
                 }
@@ -833,6 +934,18 @@ class ListenTogetherSessionManager(
                     currentSkipVotes.remove(msg.peerId)
                 }
                 refreshHostRosterAndVotes(nowMs)
+                val updated = _uiState.value
+                val reached = updated.skipVotes.size >= updated.requiredSkipVotes.coerceAtLeast(1)
+                if (msg.isVoting && !reached) {
+                    val voterName = msg.displayName.ifBlank {
+                        activeListeners[msg.peerId]?.displayName ?: "Listener"
+                    }
+                    recordSystemChatEvent(
+                        text = "⏭ $voterName voted to skip (${updated.skipVotes.size}/${updated.requiredSkipVotes})",
+                        kind = ListenTogetherReactionKind.SYSTEM_SKIP,
+                        broadcast = true,
+                    )
+                }
                 checkSkipThresholdAndNotify()
                 hostStateProvider?.invoke()?.let(::publishHostState)
             }
@@ -910,6 +1023,7 @@ class ListenTogetherSessionManager(
                     message = msg.message,
                     trackPositionMs = msg.trackPositionMs,
                     sentAtMs = msg.sentAtMs.takeIf { it > 0L } ?: nowMs,
+                    kind = msg.kind,
                 )
                 recordIncomingReaction(item)
             }
@@ -959,10 +1073,48 @@ class ListenTogetherSessionManager(
         currentSkipVotes.clear()
         synchronized(seenReactionIds) { seenReactionIds.clear() }
         hasClockSample = false
+        bestHealthyRttMs = Long.MAX_VALUE
+        hasInitialPeerSnapshot = false
+        wasDisconnectedOrReconnecting = false
         lastAppliedHostSeq = 0L
         lastSyncedTrackSignature = ""
+        lastChatTrackSig = ""
         if (!preserveDisplayName) {
             customDisplayName = ""
+        }
+    }
+
+    fun recordSystemChatEvent(
+        text: String,
+        kind: ListenTogetherReactionKind,
+        broadcast: Boolean = false,
+    ) {
+        val cleanText = text.trim().take(120)
+        if (cleanText.isEmpty()) return
+        val item = ListenTogetherReactionItem(
+            id = UUID.randomUUID().toString().replace("-", "").take(10),
+            peerId = localPeerId,
+            displayName = effectiveDisplayName(),
+            emoji = "",
+            message = cleanText,
+            trackPositionMs = 0L,
+            sentAtMs = timeProviderMs(),
+            kind = kind,
+        )
+        recordIncomingReaction(item)
+        if (broadcast) {
+            publishWireMessage(
+                ListenTogetherWireMessage.Reaction(
+                    id = item.id,
+                    peerId = item.peerId,
+                    displayName = item.displayName,
+                    emoji = item.emoji,
+                    message = item.message,
+                    trackPositionMs = item.trackPositionMs,
+                    sentAtMs = item.sentAtMs,
+                    kind = kind,
+                ),
+            )
         }
     }
 
@@ -979,7 +1131,9 @@ class ListenTogetherSessionManager(
         val cur = _uiState.value
         val updatedList = (cur.reactions + item).takeLast(MAX_REACTION_HISTORY)
         _uiState.value = cur.copy(reactions = updatedList)
-        _reactionEvents.tryEmit(item)
+        if (item.kind == ListenTogetherReactionKind.MESSAGE) {
+            _reactionEvents.tryEmit(item)
+        }
     }
 
     private fun hostSelfPeerInfo(): ListenTogetherPeerInfo = ListenTogetherPeerInfo(
@@ -1020,8 +1174,14 @@ class ListenTogetherSessionManager(
         val cur = _uiState.value
         if (cur.role != ListenTogetherRole.HOST) return
         if (cur.skipVotes.size >= cur.requiredSkipVotes.coerceAtLeast(1)) {
+            val req = cur.requiredSkipVotes.coerceAtLeast(1)
             currentSkipVotes.clear()
             _uiState.value = cur.copy(skipVotes = emptySet(), hasVotedSkip = false)
+            recordSystemChatEvent(
+                text = "⏭ Vote-to-Skip passed ($req/$req)",
+                kind = ListenTogetherReactionKind.SYSTEM_SKIP,
+                broadcast = true,
+            )
             _skipVoteThresholdEvents.tryEmit(Unit)
         }
     }
@@ -1037,7 +1197,7 @@ class ListenTogetherSessionManager(
                 if (cur.connectionState == ListenTogetherConnectionState.CONNECTED) {
                     val state = hostStateProvider?.invoke()
                     if (state != null) {
-                        publishHostState(state)
+                        publishHostState(state.copy(isKeepalive = true))
                     }
                 }
             }
@@ -1062,6 +1222,12 @@ class ListenTogetherSessionManager(
                         "Waiting for host network…"
                     }
                     if (!cur.isHostReconnecting || cur.statusMessage != msg) {
+                        if (!cur.isHostReconnecting) {
+                            recordSystemChatEvent(
+                                text = "Host disconnected • Reconnecting…",
+                                kind = ListenTogetherReactionKind.SYSTEM_DISCONNECT,
+                            )
+                        }
                         _uiState.value = _uiState.value.copy(
                             isHostReconnecting = true,
                             statusMessage = msg,
@@ -1115,7 +1281,7 @@ class ListenTogetherSessionManager(
         const val LISTENER_STALE_TIMEOUT_MS = 25_000L
         const val HOST_RECONNECT_WARNING_MS = 12_000L
         const val HOST_RECONNECT_GRACE_MS = 45_000L
-        private const val MAX_REACTION_HISTORY = 25
-        private const val MAX_SEEN_REACTION_IDS = 100
+        private const val MAX_REACTION_HISTORY = 100
+        private const val MAX_SEEN_REACTION_IDS = 300
     }
 }

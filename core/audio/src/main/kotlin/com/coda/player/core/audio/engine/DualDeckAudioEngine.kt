@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
@@ -50,11 +52,12 @@ interface DeckPlayer {
     val pipeline: CodaAudioPipeline
     var currentUri: String?
     val isPlaying: Boolean
+    val playWhenReady: Boolean
     val playbackState: Int
     val currentPositionMs: Long
     val durationMs: Long
 
-    fun setMediaUri(uri: String)
+    fun setMediaUri(uri: String, startPositionMs: Long = 0L)
     fun prepare()
     fun play()
     fun pause()
@@ -141,6 +144,9 @@ internal class ExoDeckPlayer(
     override val isPlaying: Boolean
         get() = exoPlayer.isPlaying
 
+    override val playWhenReady: Boolean
+        get() = exoPlayer.playWhenReady
+
     override val playbackState: Int
         get() = exoPlayer.playbackState
 
@@ -150,14 +156,19 @@ internal class ExoDeckPlayer(
     override val durationMs: Long
         get() = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
 
-    override fun setMediaUri(uri: String) {
+    override fun setMediaUri(uri: String, startPositionMs: Long) {
         currentUri = uri
         val parsed = if (uri.contains("://") || uri.startsWith("content:") || uri.startsWith("file:")) {
             Uri.parse(uri)
         } else {
             Uri.fromFile(java.io.File(uri))
         }
-        exoPlayer.setMediaItem(MediaItem.fromUri(parsed))
+        val item = MediaItem.fromUri(parsed)
+        if (startPositionMs > 0L) {
+            exoPlayer.setMediaItem(item, startPositionMs)
+        } else {
+            exoPlayer.setMediaItem(item)
+        }
     }
 
     override fun prepare() {
@@ -165,6 +176,11 @@ internal class ExoDeckPlayer(
     }
 
     override fun play() {
+        if (exoPlayer.playbackState == Player.STATE_IDLE && !currentUri.isNullOrBlank()) {
+            exoPlayer.prepare()
+        } else if (exoPlayer.playbackState == Player.STATE_ENDED) {
+            exoPlayer.seekTo(0L)
+        }
         exoPlayer.playWhenReady = true
         exoPlayer.play()
     }
@@ -255,9 +271,12 @@ open class DualDeckAudioEngine(
         .stateIn(scope, SharingStarted.Eagerly, 0f)
 
     private val transitionCounter = AtomicLong(0L)
+    private val upgradeMutex = Mutex()
     private var crossfadeJob: Job? = null
     private var progressJob: Job? = null
     private var pendingCrossfadeCompletion = false
+    @Volatile
+    private var desiredPlaying: Boolean = false
     private var preloadedTrackKey: String? = null
     private var crossfadeTriggeredForTrackKey: String? = null
     private var currentTrackKey: String? = null
@@ -283,7 +302,15 @@ open class DualDeckAudioEngine(
         deck.setListener(object : DeckEventListener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (_activeDeckId.value != id) return
-                updateSnapshot(stateOverride = state)
+                if (state == Player.STATE_ENDED && !pendingCrossfadeCompletion) {
+                    desiredPlaying = false
+                }
+                val playingFlag = when {
+                    state == Player.STATE_BUFFERING && desiredPlaying && deck.playWhenReady -> true
+                    state == Player.STATE_ENDED -> false
+                    else -> null
+                }
+                updateSnapshot(playingOverride = playingFlag, stateOverride = state)
                 if (state == Player.STATE_ENDED) {
                     if (!pendingCrossfadeCompletion) {
                         onTrackEnded?.invoke()
@@ -293,17 +320,29 @@ open class DualDeckAudioEngine(
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (_activeDeckId.value != id) return
+                // ExoPlayer emits isPlaying=false whenever playbackState == STATE_BUFFERING even
+                // when playWhenReady is true; preserve intended playing state while buffering so UI
+                // and Listen Together don't flicker into a false pause state mid-song-change.
+                if (!isPlaying && deck.playbackState == Player.STATE_BUFFERING && desiredPlaying && deck.playWhenReady) {
+                    updateSnapshot(playingOverride = true, stateOverride = Player.STATE_BUFFERING)
+                    return
+                }
+                if (isPlaying) {
+                    desiredPlaying = true
+                }
                 updateSnapshot(playingOverride = isPlaying)
             }
 
             override fun onPlayerError(message: String) {
                 if (_activeDeckId.value != id) return
+                desiredPlaying = false
                 updateSnapshot(playingOverride = false)
                 onError?.invoke(message)
             }
 
             override fun onAudioBecomingNoisy() {
                 if (_activeDeckId.value != id) return
+                desiredPlaying = false
                 updateSnapshot(playingOverride = false)
                 onAudioBecomingNoisy?.invoke()
             }
@@ -352,7 +391,9 @@ open class DualDeckAudioEngine(
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        playbackSpeed = speed.coerceIn(0.25f, 3.0f)
+        val clamped = speed.coerceIn(0.25f, 3.0f)
+        if (kotlin.math.abs(playbackSpeed - clamped) < 0.001f) return
+        playbackSpeed = clamped
         deckA.setPlaybackSpeed(playbackSpeed)
         deckB.setPlaybackSpeed(playbackSpeed)
     }
@@ -369,9 +410,46 @@ open class DualDeckAudioEngine(
         startPositionMs: Long = 0L,
         fadeInMs: Long = SOFT_RAMP_MS,
     ) {
+        loadAndPlayInternal(
+            trackKey = trackKey,
+            streamUrl = streamUrl,
+            replayGainDb = replayGainDb,
+            startPositionMs = startPositionMs,
+            fadeInMs = fadeInMs,
+            autoPlay = true,
+        )
+    }
+
+    fun loadAndPlay(
+        trackKey: String,
+        streamUrl: String,
+        replayGainDb: Double?,
+        startPositionMs: Long,
+        fadeInMs: Long,
+        autoPlay: Boolean,
+    ) {
+        loadAndPlayInternal(
+            trackKey = trackKey,
+            streamUrl = streamUrl,
+            replayGainDb = replayGainDb,
+            startPositionMs = startPositionMs,
+            fadeInMs = fadeInMs,
+            autoPlay = autoPlay,
+        )
+    }
+
+    private fun loadAndPlayInternal(
+        trackKey: String,
+        streamUrl: String,
+        replayGainDb: Double?,
+        startPositionMs: Long,
+        fadeInMs: Long,
+        autoPlay: Boolean,
+    ) {
         val opId = transitionCounter.incrementAndGet()
         crossfadeJob?.cancel()
         pendingCrossfadeCompletion = false
+        desiredPlaying = autoPlay
         currentTrackKey = trackKey
         preloadedTrackKey = null
         crossfadeTriggeredForTrackKey = null
@@ -386,7 +464,7 @@ open class DualDeckAudioEngine(
         ) {
             active.pause()
             active.pipeline.replayGainProcessor.setDeckGain(0f, 0L)
-            switchToDeck(idle, replayGainDb, fadeInMs, startPositionMs)
+            switchToDeck(idle, replayGainDb, fadeInMs, startPositionMs, autoPlay)
             return
         }
 
@@ -395,16 +473,22 @@ open class DualDeckAudioEngine(
 
         active.pipeline.replayGainProcessor.setReplayGainDb(replayGainDb)
         active.pipeline.replayGainProcessor.setDeckGain(1.0f, 0L)
-        active.pipeline.replayGainProcessor.setEnvelopeGain(0.0f, 0L)
-        active.setMediaUri(streamUrl)
-        active.prepare()
-        if (startPositionMs > 0L) {
-            active.seekTo(startPositionMs)
+        if (autoPlay) {
+            active.pipeline.replayGainProcessor.setEnvelopeGain(0.0f, 0L)
+        } else {
+            active.pipeline.replayGainProcessor.setEnvelopeGain(1.0f, 0L)
         }
+        active.setMediaUri(streamUrl, startPositionMs)
+        active.prepare()
         if (transitionCounter.get() == opId) {
-            active.pipeline.replayGainProcessor.setEnvelopeGain(1.0f, fadeInMs)
-            active.play()
-            updateSnapshot(playingOverride = true)
+            if (autoPlay) {
+                active.pipeline.replayGainProcessor.setEnvelopeGain(1.0f, fadeInMs)
+                active.play()
+                updateSnapshot(playingOverride = true, positionOverride = startPositionMs)
+            } else {
+                active.pause()
+                updateSnapshot(playingOverride = false, positionOverride = startPositionMs)
+            }
         }
     }
 
@@ -429,6 +513,7 @@ open class DualDeckAudioEngine(
     ) {
         val opId = transitionCounter.incrementAndGet()
         crossfadeJob?.cancel()
+        desiredPlaying = true
         currentTrackKey = trackKey
         preloadedTrackKey = null
         crossfadeTriggeredForTrackKey = null
@@ -502,69 +587,89 @@ open class DualDeckAudioEngine(
      */
     suspend fun upgradeActiveStream(newStreamUrl: String): Boolean = withContext(mainDispatcher) {
         if (newStreamUrl.isBlank()) return@withContext false
-        val currentDeck = activeDeck()
-        if (currentDeck.currentUri == newStreamUrl) return@withContext true
+        upgradeMutex.withLock {
+            val currentDeck = activeDeck()
+            if (currentDeck.currentUri == newStreamUrl) return@withLock true
 
-        val opId = transitionCounter.get()
-        val wasPlaying = currentDeck.isPlaying
-        val targetDeck = idleDeck()
-        val targetId = if (_activeDeckId.value == DeckId.A) DeckId.B else DeckId.A
+            val opId = transitionCounter.get()
+            val targetDeck = idleDeck()
+            val targetId = if (_activeDeckId.value == DeckId.A) DeckId.B else DeckId.A
 
-        targetDeck.pause()
-        targetDeck.pipeline.replayGainProcessor.setDeckGain(0f, 0L)
-        // Preserve exact linear replayGain from current deck
-        val currentReplayDb = kotlin.math.log10(
-            currentDeck.pipeline.replayGainProcessor.currentReplayGainLinear.toDouble(),
-        ) * 20.0
-        targetDeck.pipeline.replayGainProcessor.setReplayGainDb(currentReplayDb, 0L)
-        targetDeck.pipeline.replayGainProcessor.setEnvelopeGain(1f, 0L)
+            targetDeck.pause()
+            targetDeck.pipeline.replayGainProcessor.setDeckGain(0f, 0L)
+            // Preserve exact linear replayGain from current deck
+            val currentReplayDb = kotlin.math.log10(
+                currentDeck.pipeline.replayGainProcessor.currentReplayGainLinear.toDouble().coerceAtLeast(0.01),
+            ) * 20.0
+            targetDeck.pipeline.replayGainProcessor.setReplayGainDb(currentReplayDb, 0L)
+            targetDeck.pipeline.replayGainProcessor.setEnvelopeGain(1f, 0L)
 
-        targetDeck.setMediaUri(newStreamUrl)
-        targetDeck.prepare()
+            val initialPosMs = maxOf(currentDeck.currentPositionMs, _snapshot.value.positionMs)
+            targetDeck.setMediaUri(newStreamUrl, initialPosMs)
+            targetDeck.prepare()
 
-        // Wait until ready or timeout (9s matching audioEngine.ts)
-        val startWait = System.currentTimeMillis()
-        while (targetDeck.playbackState == Player.STATE_BUFFERING || targetDeck.playbackState == Player.STATE_IDLE) {
-            if (transitionCounter.get() != opId) return@withContext false
-            if (System.currentTimeMillis() - startWait > UPGRADE_TIMEOUT_MS) return@withContext false
-            delay(25L)
-        }
-        if (targetDeck.playbackState == Player.STATE_ENDED) return@withContext false
-        if (transitionCounter.get() != opId) return@withContext false
-
-        val livePosMs = currentDeck.currentPositionMs
-        if (livePosMs > 50L) {
-            targetDeck.seekTo(livePosMs)
-        }
-
-        if (wasPlaying && currentDeck.isPlaying) {
-            _activeDeckId.value = targetId
-            preloadedTrackKey = null
-            crossfadeTriggeredForTrackKey = null
-            targetDeck.play()
-            runEqualPowerCrossfade(
-                opId = opId,
-                fadeOutDeck = currentDeck,
-                fadeInDeck = targetDeck,
-                durationMs = STREAM_UPGRADE_CROSSFADE_MS,
-            )
-            if (transitionCounter.get() == opId) {
-                currentDeck.pause()
-                currentDeck.pipeline.replayGainProcessor.setDeckGain(0f, 0L)
+            // Wait until ready or timeout (9s matching audioEngine.ts)
+            val startWait = System.currentTimeMillis()
+            while (targetDeck.playbackState == Player.STATE_BUFFERING || targetDeck.playbackState == Player.STATE_IDLE) {
+                if (transitionCounter.get() != opId) return@withLock false
+                if (System.currentTimeMillis() - startWait > UPGRADE_TIMEOUT_MS) return@withLock false
+                delay(25L)
             }
-        } else {
-            targetDeck.pipeline.replayGainProcessor.setDeckGain(1f, 0L)
-            currentDeck.pipeline.replayGainProcessor.setDeckGain(0f, 0L)
-            _activeDeckId.value = targetId
-            preloadedTrackKey = null
-            crossfadeTriggeredForTrackKey = null
-            currentDeck.pause()
+            if (targetDeck.playbackState == Player.STATE_ENDED) return@withLock false
+            if (transitionCounter.get() != opId) return@withLock false
+
+            val livePosMs = maxOf(currentDeck.currentPositionMs, _snapshot.value.positionMs)
+            if (livePosMs > 50L && kotlin.math.abs(targetDeck.currentPositionMs - livePosMs) > 250L) {
+                targetDeck.seekTo(livePosMs)
+            }
+
+            // Use intended playback state so upgrading while the preview is still buffering keeps playing!
+            val shouldBePlaying = desiredPlaying || currentDeck.playWhenReady || currentDeck.isPlaying
+            if (shouldBePlaying && currentDeck.isPlaying) {
+                _activeDeckId.value = targetId
+                preloadedTrackKey = null
+                crossfadeTriggeredForTrackKey = null
+                targetDeck.play()
+                updateSnapshot(playingOverride = true)
+                runEqualPowerCrossfade(
+                    opId = opId,
+                    fadeOutDeck = currentDeck,
+                    fadeInDeck = targetDeck,
+                    durationMs = STREAM_UPGRADE_CROSSFADE_MS,
+                )
+                if (transitionCounter.get() == opId) {
+                    currentDeck.pause()
+                    currentDeck.pipeline.replayGainProcessor.setDeckGain(0f, 0L)
+                }
+            } else if (shouldBePlaying) {
+                // Active preview was still buffering (or playWhenReady == true): promote & play full deck directly.
+                targetDeck.pipeline.replayGainProcessor.setDeckGain(1f, 0L)
+                currentDeck.pipeline.replayGainProcessor.setDeckGain(0f, 0L)
+                _activeDeckId.value = targetId
+                preloadedTrackKey = null
+                crossfadeTriggeredForTrackKey = null
+                currentDeck.pause()
+                targetDeck.play()
+                updateSnapshot(playingOverride = true)
+            } else {
+                targetDeck.pipeline.replayGainProcessor.setDeckGain(1f, 0L)
+                currentDeck.pipeline.replayGainProcessor.setDeckGain(0f, 0L)
+                _activeDeckId.value = targetId
+                preloadedTrackKey = null
+                crossfadeTriggeredForTrackKey = null
+                currentDeck.pause()
+                targetDeck.pause()
+                updateSnapshot(playingOverride = false)
+            }
+            true
         }
-        updateSnapshot()
-        true
     }
 
     fun playWithFadeIn(durationMs: Long = SOFT_RAMP_MS) {
+        transitionCounter.incrementAndGet()
+        crossfadeJob?.cancel()
+        pendingCrossfadeCompletion = false
+        desiredPlaying = true
         val active = activeDeck()
         active.pipeline.replayGainProcessor.setDeckGain(1.0f, 0L)
         active.pipeline.replayGainProcessor.setEnvelopeGain(0.0f, 0L)
@@ -577,6 +682,7 @@ open class DualDeckAudioEngine(
         val opId = transitionCounter.incrementAndGet()
         crossfadeJob?.cancel()
         pendingCrossfadeCompletion = false
+        desiredPlaying = false
         val active = activeDeck()
         if (active.isPlaying && durationMs > 0L) {
             active.pipeline.replayGainProcessor.setEnvelopeGain(0.0f, durationMs)
@@ -594,6 +700,7 @@ open class DualDeckAudioEngine(
         transitionCounter.incrementAndGet()
         crossfadeJob?.cancel()
         pendingCrossfadeCompletion = false
+        desiredPlaying = false
         deckA.pause()
         deckB.pause()
         activeDeck().pipeline.replayGainProcessor.setEnvelopeGain(1.0f, 0L)
@@ -624,20 +731,26 @@ open class DualDeckAudioEngine(
         replayGainDb: Double?,
         fadeInMs: Long,
         startPositionMs: Long,
+        autoPlay: Boolean = true,
     ) {
         val targetId = if (deck === deckA) DeckId.A else DeckId.B
         deck.pipeline.replayGainProcessor.setReplayGainDb(replayGainDb)
         deck.pipeline.replayGainProcessor.setDeckGain(1.0f, 0L)
-        deck.pipeline.replayGainProcessor.setEnvelopeGain(0.0f, 0L)
+        deck.pipeline.replayGainProcessor.setEnvelopeGain(if (autoPlay) 0.0f else 1.0f, 0L)
         if (startPositionMs > 0L) {
             deck.seekTo(startPositionMs)
         } else if (deck.currentPositionMs > 50L) {
             deck.seekTo(0L)
         }
         _activeDeckId.value = targetId
-        deck.pipeline.replayGainProcessor.setEnvelopeGain(1.0f, fadeInMs)
-        deck.play()
-        updateSnapshot(playingOverride = true)
+        if (autoPlay) {
+            deck.pipeline.replayGainProcessor.setEnvelopeGain(1.0f, fadeInMs)
+            deck.play()
+            updateSnapshot(playingOverride = true, positionOverride = startPositionMs)
+        } else {
+            deck.pause()
+            updateSnapshot(playingOverride = false, positionOverride = startPositionMs)
+        }
     }
 
     private suspend fun runEqualPowerCrossfade(
@@ -714,8 +827,17 @@ open class DualDeckAudioEngine(
     ) {
         val deck = activeDeck()
         val state = stateOverride ?: deck.playbackState
+        val resolvedPlaying = playingOverride ?: if (
+            state == Player.STATE_BUFFERING &&
+            desiredPlaying &&
+            deck.playWhenReady
+        ) {
+            true
+        } else {
+            deck.isPlaying
+        }
         _snapshot.value = DeckPlaybackSnapshot(
-            isPlaying = playingOverride ?: deck.isPlaying,
+            isPlaying = resolvedPlaying,
             isBuffering = state == Player.STATE_BUFFERING,
             positionMs = positionOverride ?: deck.currentPositionMs,
             durationMs = deck.durationMs,

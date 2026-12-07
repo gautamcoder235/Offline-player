@@ -256,6 +256,33 @@ class QueueManager(
         }
     }
 
+    /**
+     * Replaces [userQueue] ("NEXT IN QUEUE") and upcoming [contextQueue] to mirror
+     * a synced Listen Together room without restarting audio playback.
+     */
+    fun replaceSyncedQueues(
+        activeTrack: Track? = currentTrack,
+        newUserQueue: List<Track>,
+        newContextQueue: List<Track>,
+    ) {
+        synchronized(lock) {
+            if (activeTrack != null) {
+                currentTrack = activeTrack
+            }
+            userQueue.clear()
+            userQueue.addAll(newUserQueue.map(::stampQueueTrack))
+            originalQueue = newContextQueue.toList()
+            contextQueue = originalQueue
+            val curId = currentTrack?.id
+            currentContextIndex = if (curId != null) {
+                contextQueue.indexOfFirst { it.id == curId }
+            } else {
+                -1
+            }
+            emitStateLocked()
+        }
+    }
+
     fun toggleShuffle(forceState: Boolean? = null): Boolean {
         synchronized(lock) {
             val nextShuffle = forceState ?: !isShuffle

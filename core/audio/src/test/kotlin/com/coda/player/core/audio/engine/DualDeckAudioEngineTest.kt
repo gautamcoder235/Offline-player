@@ -6,6 +6,7 @@ import androidx.media3.common.util.UnstableApi
 import com.coda.player.core.audio.dsp.CodaAudioPipeline
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -22,6 +23,7 @@ class DualDeckAudioEngineTest {
         override val player: Player? = null
         override var currentUri: String? = null
         override var isPlaying: Boolean = false
+        override var playWhenReady: Boolean = false
         override var playbackState: Int = Player.STATE_IDLE
         override var currentPositionMs: Long = 0L
         override var durationMs: Long = 200_000L
@@ -33,8 +35,12 @@ class DualDeckAudioEngineTest {
         var deferReadyOnPrepare = false
         private var eventListener: DeckEventListener? = null
 
-        override fun setMediaUri(uri: String) {
+        override fun setMediaUri(uri: String, startPositionMs: Long) {
             currentUri = uri
+            currentPositionMs = startPositionMs
+            if (startPositionMs > 0L) {
+                seekTargets.add(startPositionMs)
+            }
         }
 
         override fun prepare() {
@@ -43,16 +49,27 @@ class DualDeckAudioEngineTest {
 
         fun markReady() {
             playbackState = Player.STATE_READY
+            isPlaying = playWhenReady
             eventListener?.onPlaybackStateChanged(Player.STATE_READY)
+            eventListener?.onIsPlayingChanged(isPlaying)
+        }
+
+        fun simulateBufferingDip() {
+            playbackState = Player.STATE_BUFFERING
+            isPlaying = false
+            eventListener?.onPlaybackStateChanged(Player.STATE_BUFFERING)
+            eventListener?.onIsPlayingChanged(false)
         }
 
         override fun play() {
-            isPlaying = true
+            playWhenReady = true
+            isPlaying = playbackState != Player.STATE_BUFFERING
             playCalls++
-            eventListener?.onIsPlayingChanged(true)
+            eventListener?.onIsPlayingChanged(isPlaying)
         }
 
         override fun pause() {
+            playWhenReady = false
             isPlaying = false
             pauseCalls++
             eventListener?.onIsPlayingChanged(false)
@@ -290,6 +307,45 @@ class DualDeckAudioEngineTest {
         advanceTimeBy(150L)
         runCurrent()
         assertThat(preloadCount).isEqualTo(2)
+
+        engine.release()
+    }
+
+    @Test
+    fun `upgradeActiveStream while buffering preserves play state and buffering dip keeps snapshot playing`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val decks = mutableMapOf<DeckId, FakeDeckPlayer>()
+        val engine = DualDeckAudioEngine(
+            deckFactory = { id, pipeline ->
+                FakeDeckPlayer(pipeline).also { decks[id] = it }
+            },
+            mainDispatcher = dispatcher,
+        )
+
+        decks[DeckId.A]!!.deferReadyOnPrepare = true
+        engine.loadAndPlay("online1", "https://preview.example/30s.m4a", replayGainDb = 0.0, startPositionMs = 5_000L)
+        // Simulate ExoPlayer reporting isPlaying=false while buffering with playWhenReady=true
+        decks[DeckId.A]!!.simulateBufferingDip()
+        assertThat(engine.snapshot.value.isBuffering).isTrue()
+        assertThat(engine.snapshot.value.isPlaying).isTrue()
+
+        // Upgrading stream before Deck A reaches STATE_READY must still start Deck B playing
+        val upgraded = engine.upgradeActiveStream("https://full.example/stream.m4a")
+        assertThat(upgraded).isTrue()
+        assertThat(engine.activeDeckId.value).isEqualTo(DeckId.B)
+        assertThat(decks[DeckId.B]!!.playWhenReady).isTrue()
+        assertThat(decks[DeckId.B]!!.isPlaying).isTrue()
+        assertThat(engine.snapshot.value.isPlaying).isTrue()
+
+        // playWithFadeIn right after pauseWithFadeOut must cancel pending pause fade cleanly
+        val pauseJob = launch { engine.pauseWithFadeOut(120L) }
+        advanceTimeBy(40L)
+        engine.playWithFadeIn(120L)
+        advanceTimeBy(200L)
+        runCurrent()
+        pauseJob.join()
+        assertThat(decks[DeckId.B]!!.isPlaying).isTrue()
+        assertThat(engine.snapshot.value.isPlaying).isTrue()
 
         engine.release()
     }

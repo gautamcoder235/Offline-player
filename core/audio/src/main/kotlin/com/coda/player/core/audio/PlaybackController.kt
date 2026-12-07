@@ -22,6 +22,7 @@ import com.coda.player.core.database.dao.PlayHistoryDao
 import com.coda.player.core.model.AudioOutputDevice
 import com.coda.player.core.model.EqualizerPreset
 import com.coda.player.core.model.EqualizerState
+import com.coda.player.core.model.ListenTogetherCommandAction
 import com.coda.player.core.model.PlaybackPreferences
 import com.coda.player.core.model.PlaybackUiState
 import com.coda.player.core.model.QueueUiState
@@ -135,6 +136,8 @@ class PlaybackController(
     private var activeSession: ActiveSession? = null
     private val recentReplayMap = LinkedHashMap<String, Long>()
     private var onSessionRecordedListener: ((PlaybackSessionRecord) -> Unit)? = null
+    var isExternalPlaybackControlled: (() -> Boolean)? = null
+    var onExternalMediaCommand: ((ListenTogetherCommandAction, Long?) -> Boolean)? = null
     private var latestPlaybackPreferences: PlaybackPreferences? = null
     private var hasRestoredLastTrack = false
     private var mediaControllerFuture: ListenableFuture<MediaController>? = null
@@ -169,6 +172,11 @@ class PlaybackController(
             connectMediaControllerIfNeeded()
         }
     }
+
+    fun handleExternalMediaCommand(
+        action: ListenTogetherCommandAction,
+        positionMs: Long? = null,
+    ): Boolean = onExternalMediaCommand?.invoke(action, positionMs) ?: false
 
     fun activeMedia3Player(): Player? = engine.activeMedia3Player()
 
@@ -323,16 +331,22 @@ class PlaybackController(
     suspend fun startResolvedOnlineStreamIfCurrent(trackId: String, streamUrl: String): Boolean =
         withContext(mainDispatcher) {
             if (streamUrl.isBlank()) return@withContext false
-            val cur = _playbackState.value.currentTrack ?: return@withContext false
-            if (cur.id != trackId) return@withContext false
-            val updated = cur.copy(streamUrl = streamUrl)
-            queueManager.updateTrackMetadata(updated)
-            if (engine.hasLoadedMediaForTrack(trackId)) {
-                upgradeActiveStream(streamUrl)
-            } else {
-                startPlaybackForTrack(updated, isCrossfade = false)
-                true
-            }
+        val cur = _playbackState.value.currentTrack ?: return@withContext false
+        if (cur.id != trackId) return@withContext false
+        val updated = cur.copy(streamUrl = streamUrl)
+        queueManager.updateTrackMetadata(updated)
+        if (engine.hasLoadedMediaForTrack(trackId)) {
+            upgradeActiveStream(streamUrl)
+        } else {
+            val curState = _playbackState.value
+            startPlaybackForTrack(
+                track = updated,
+                isCrossfade = false,
+                startPositionMs = curState.positionMs.coerceAtLeast(0L),
+                autoPlay = curState.isPlaying,
+            )
+            true
+        }
         }
 
     fun setVolume(volume: Float) {
@@ -393,6 +407,7 @@ class PlaybackController(
      */
     fun setTransientSyncSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.25f, 3.0f)
+        if (kotlin.math.abs(_playbackState.value.playbackSpeed - clamped) < 0.001f) return
         engine.setPlaybackSpeed(clamped)
         _playbackState.value = _playbackState.value.copy(playbackSpeed = clamped)
     }
@@ -502,6 +517,18 @@ class PlaybackController(
 
     fun clearUserQueue() {
         queueManager.clearUserQueue()
+    }
+
+    fun replaceSyncedQueues(
+        activeTrack: Track? = _playbackState.value.currentTrack,
+        userQueue: List<Track>,
+        contextQueue: List<Track>,
+    ) {
+        queueManager.replaceSyncedQueues(
+            activeTrack = activeTrack,
+            newUserQueue = userQueue,
+            newContextQueue = contextQueue,
+        )
     }
 
     fun toggleShuffle() {
@@ -631,17 +658,23 @@ class PlaybackController(
                 replayGainDb = track.replayGainDb,
                 crossfadeSec = _playbackState.value.crossfadeSeconds,
             )
+        } else if (autoPlay) {
+            engine.loadAndPlay(
+                trackKey = track.id,
+                streamUrl = uri,
+                replayGainDb = track.replayGainDb,
+                startPositionMs = clampedStartPos,
+                fadeInMs = DualDeckAudioEngine.SOFT_RAMP_MS,
+            )
         } else {
             engine.loadAndPlay(
                 trackKey = track.id,
                 streamUrl = uri,
                 replayGainDb = track.replayGainDb,
                 startPositionMs = clampedStartPos,
+                fadeInMs = 0L,
+                autoPlay = false,
             )
-            if (!autoPlay) {
-                engine.pauseImmediate()
-                _playbackState.value = _playbackState.value.copy(isPlaying = false)
-            }
         }
         persistLastTrackPosition(clampedStartPos)
     }
@@ -675,7 +708,10 @@ class PlaybackController(
 
     private fun wireEngineCallbacks() {
         engine.onTrackEnded = {
-            if (sleepTimerController.state.value.isEndOfTrack) {
+            if (isExternalPlaybackControlled?.invoke() == true) {
+                engine.pauseImmediate()
+                _playbackState.value = _playbackState.value.copy(isPlaying = false)
+            } else if (sleepTimerController.state.value.isEndOfTrack) {
                 sleepTimerController.onTrackEnded()
             } else {
                 advanceToNext(isAutoAdvance = true, isCrossfade = false)
@@ -689,7 +725,10 @@ class PlaybackController(
             }
         }
         engine.onCrossfadeNeeded = {
-            if (queueState.value.repeatMode != RepeatMode.ONE && !shouldBypassCrossfadeForNextTrack()) {
+            if (isExternalPlaybackControlled?.invoke() != true &&
+                queueState.value.repeatMode != RepeatMode.ONE &&
+                !shouldBypassCrossfadeForNextTrack()
+            ) {
                 advanceToNext(isAutoAdvance = true, isCrossfade = true)
             }
         }
@@ -811,10 +850,11 @@ class PlaybackController(
                     tickActiveSession()
                 }
                 sleepTimerController.updateTrackProgress(snap.positionMs, effectiveDur)
-                val effectivePos = if (engine.hasLoadedMedia()) {
-                    snap.positionMs
-                } else {
-                    _playbackState.value.positionMs
+                val effectivePos = when {
+                    !engine.hasLoadedMedia() -> _playbackState.value.positionMs
+                    snap.isBuffering && snap.positionMs == 0L && _playbackState.value.positionMs > 0L ->
+                        _playbackState.value.positionMs
+                    else -> snap.positionMs
                 }
                 _playbackState.value = _playbackState.value.copy(
                     isPlaying = snap.isPlaying,

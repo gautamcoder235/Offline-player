@@ -2,6 +2,7 @@ package com.coda.player.core.online.listentogether
 
 import com.coda.player.core.model.ListenTogetherCommandAction
 import com.coda.player.core.model.ListenTogetherConnectionState
+import com.coda.player.core.model.ListenTogetherReactionKind
 import com.coda.player.core.model.ListenTogetherRole
 import com.coda.player.core.model.ListenTogetherStatePayload
 import com.coda.player.core.model.ListenTogetherWireMessage
@@ -154,39 +155,49 @@ class ListenTogetherCoreTest {
         )
         assertThat(expectedFallback).isEqualTo(10_140L)
 
-        // < 250ms ignored
+        // < 500ms ignored
         assertThat(
-            ListenTogetherSyncMath.evaluateDrift(expectedPositionMs = 10_200L, actualPositionMs = 10_000L),
+            ListenTogetherSyncMath.evaluateDrift(expectedPositionMs = 10_400L, actualPositionMs = 10_000L),
         ).isEqualTo(ListenTogetherSyncMath.DriftAction.Ignore(restoreHostSpeed = false))
 
-        // 250ms .. 1500ms nudges speed
+        // 500ms .. 3500ms gently nudges speed (±2%)
         assertThat(
             ListenTogetherSyncMath.evaluateDrift(expectedPositionMs = 10_600L, actualPositionMs = 10_000L),
-        ).isEqualTo(ListenTogetherSyncMath.DriftAction.NudgeSpeed(1.03f))
+        ).isEqualTo(ListenTogetherSyncMath.DriftAction.NudgeSpeed(1.02f))
         assertThat(
             ListenTogetherSyncMath.evaluateDrift(expectedPositionMs = 9_400L, actualPositionMs = 10_000L),
-        ).isEqualTo(ListenTogetherSyncMath.DriftAction.NudgeSpeed(0.97f))
+        ).isEqualTo(ListenTogetherSyncMath.DriftAction.NudgeSpeed(0.98f))
 
-        // Hysteresis keeps nudging at 180ms if already nudging, releases at <= 100ms
+        // Hysteresis keeps nudging at 220ms if already nudging, releases at <= 180ms
         assertThat(
             ListenTogetherSyncMath.evaluateDrift(
-                expectedPositionMs = 10_180L,
+                expectedPositionMs = 10_220L,
                 actualPositionMs = 10_000L,
                 currentlyNudging = true,
             ),
-        ).isEqualTo(ListenTogetherSyncMath.DriftAction.NudgeSpeed(1.03f))
+        ).isEqualTo(ListenTogetherSyncMath.DriftAction.NudgeSpeed(1.02f))
         assertThat(
             ListenTogetherSyncMath.evaluateDrift(
-                expectedPositionMs = 10_080L,
+                expectedPositionMs = 10_150L,
                 actualPositionMs = 10_000L,
                 currentlyNudging = true,
             ),
         ).isEqualTo(ListenTogetherSyncMath.DriftAction.Ignore(restoreHostSpeed = true))
 
-        // > 1500ms hard seeks
+        // > 3500ms hard seeks
         assertThat(
-            ListenTogetherSyncMath.evaluateDrift(expectedPositionMs = 12_000L, actualPositionMs = 10_000L),
-        ).isEqualTo(ListenTogetherSyncMath.DriftAction.Seek(12_000L))
+            ListenTogetherSyncMath.evaluateDrift(expectedPositionMs = 14_000L, actualPositionMs = 10_000L),
+        ).isEqualTo(ListenTogetherSyncMath.DriftAction.Seek(14_000L))
+
+        // Min-RTT filter keeps healthy clock offset resilient against single 1.5s Pong spike
+        val spiked = ListenTogetherSyncMath.smoothClockEstimate(
+            previousRttMs = 60L,
+            previousOffsetMs = 500L,
+            hasPreviousSample = true,
+            sample = ListenTogetherSyncMath.RttClockSample(rttMs = 1_500L, clockOffsetMs = 2_500L),
+            bestHealthyRttMs = 55L,
+        )
+        assertThat(kotlin.math.abs(spiked.clockOffsetMs - 500L)).isLessThan(150L)
     }
 
     @Test
@@ -387,6 +398,10 @@ class ListenTogetherCoreTest {
             assertThat(host.uiState.value.listenerCount).isEqualTo(2)
             assertThat(guest1.uiState.value.peers.map { it.displayName })
                 .containsExactly("DJ Gautam", "Alex", "Sam")
+            val joinEvents = host.uiState.value.reactions
+                .filter { it.kind == ListenTogetherReactionKind.SYSTEM_JOIN }
+                .map { it.message }
+            assertThat(joinEvents).containsAtLeast("Alex joined", "Sam joined")
 
             // Guest control disallowed initially, enabled when Host flips toggle
             assertThat(guest1.sendControlCommand(ListenTogetherCommandAction.PAUSE)).isFalse()
@@ -395,11 +410,13 @@ class ListenTogetherCoreTest {
             assertThat(guest1.uiState.value.allowGuestControl).isTrue()
             assertThat(guest1.sendControlCommand(ListenTogetherCommandAction.PAUSE)).isTrue()
 
-            // Reactions broadcast & deduplicate cleanly
+            // Reactions broadcast & deduplicate cleanly (alongside system timeline events)
             assertThat(guest1.sendReaction("🔥", "Drop hits!", trackPositionMs = 42_000L)).isTrue()
             runCurrent()
-            assertThat(host.uiState.value.reactions.single().emoji).isEqualTo("🔥")
-            assertThat(guest2.uiState.value.reactions.single().message).isEqualTo("Drop hits!")
+            val hostMessages = host.uiState.value.reactions.filter { it.kind == ListenTogetherReactionKind.MESSAGE }
+            val guestMessages = guest2.uiState.value.reactions.filter { it.kind == ListenTogetherReactionKind.MESSAGE }
+            assertThat(hostMessages.single().emoji).isEqualTo("🔥")
+            assertThat(guestMessages.single().message).isEqualTo("Drop hits!")
 
             // Guest reporting TrackUnavailable populates host trackWarning naming both track & listener
             assertThat(
@@ -420,6 +437,12 @@ class ListenTogetherCoreTest {
             assertThat(guest2.voteSkip()).isTrue()
             runCurrent()
             assertThat(skipTriggered).hasSize(1)
+            assertThat(
+                host.uiState.value.reactions.any {
+                    it.kind == ListenTogetherReactionKind.SYSTEM_SKIP &&
+                        it.message.contains("Vote-to-Skip passed")
+                },
+            ).isTrue()
 
             // Kick Sam and lock room
             host.kickPeer(guest2.localPeerId)
@@ -428,6 +451,12 @@ class ListenTogetherCoreTest {
             assertThat(guest2.uiState.value.role).isEqualTo(ListenTogetherRole.NONE)
             assertThat(guest2.uiState.value.errorMessage).contains("Removed")
             assertThat(host.uiState.value.isRoomLocked).isTrue()
+            assertThat(
+                host.uiState.value.reactions.any {
+                    it.kind == ListenTogetherReactionKind.SYSTEM_LEAVE &&
+                        it.message.contains("Sam removed")
+                },
+            ).isTrue()
 
             // Pass the Aux transfers Host role seamlessly from DJ Gautam -> Alex
             assertThat(guest1.requestPassAux()).isTrue()

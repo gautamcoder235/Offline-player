@@ -107,4 +107,24 @@ class QueueManagerTest {
         )
         assertThat(picked?.id).isEqualTo("t3")
     }
+
+    @Test
+    fun `replaceSyncedQueues updates userQueue and contextQueue cleanly`() {
+        val qm = QueueManager()
+        val a = track("a")
+        val b = track("b")
+        val c = track("c")
+
+        qm.replaceSyncedQueues(
+            activeTrack = a,
+            newUserQueue = listOf(b),
+            newContextQueue = listOf(a, c),
+        )
+
+        val state = qm.queueState.value
+        assertThat(state.currentTrack?.id).isEqualTo("a")
+        assertThat(state.userQueue.map { it.id }).containsExactly("b")
+        assertThat(state.contextQueue.map { it.id }).containsExactly("a", "c").inOrder()
+        assertThat(state.currentContextIndex).isEqualTo(0)
+    }
 }

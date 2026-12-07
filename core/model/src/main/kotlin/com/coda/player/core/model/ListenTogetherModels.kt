@@ -39,6 +39,20 @@ enum class ListenTogetherCommandAction {
     PREVIOUS,
     SET_SPEED,
     ADD_TO_QUEUE,
+    PLAY_TRACK,
+}
+
+/**
+ * Distinguishes normal chat/reaction messages from WhatsApp-style room event pills.
+ */
+@Serializable
+enum class ListenTogetherReactionKind {
+    MESSAGE,
+    SYSTEM_JOIN,
+    SYSTEM_LEAVE,
+    SYSTEM_DISCONNECT,
+    SYSTEM_TRACK,
+    SYSTEM_SKIP,
 }
 
 /**
@@ -75,6 +89,7 @@ data class ListenTogetherReactionItem(
     val message: String = "",
     val trackPositionMs: Long = 0L,
     val sentAtMs: Long = 0L,
+    val kind: ListenTogetherReactionKind = ListenTogetherReactionKind.MESSAGE,
 )
 
 /**
@@ -105,6 +120,7 @@ data class SyncedQueueItem(
     val durationMs: Long = 0L,
     val addedByPeerId: String? = null,
     val addedByName: String? = null,
+    val isUserQueued: Boolean = false,
 )
 
 /**
@@ -126,6 +142,7 @@ data class ListenTogetherStatePayload(
     val peers: List<ListenTogetherPeerInfo> = emptyList(),
     val skipVotes: List<String> = emptyList(),
     val kickedPeerIds: List<String> = emptyList(),
+    val isKeepalive: Boolean = false,
 )
 
 /**
@@ -183,6 +200,7 @@ sealed interface ListenTogetherWireMessage {
         val positionMs: Long? = null,
         val speed: Float? = null,
         val queueItem: SyncedQueueItem? = null,
+        val contextQueue: List<SyncedQueueItem> = emptyList(),
         val sentAtMs: Long = 0L,
     ) : ListenTogetherWireMessage
 
@@ -231,6 +249,7 @@ sealed interface ListenTogetherWireMessage {
         val message: String = "",
         val trackPositionMs: Long = 0L,
         val sentAtMs: Long = 0L,
+        val kind: ListenTogetherReactionKind = ListenTogetherReactionKind.MESSAGE,
     ) : ListenTogetherWireMessage
 
     @Serializable
