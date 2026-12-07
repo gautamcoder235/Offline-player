@@ -6,6 +6,9 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.schabi.newpipe.extractor.MediaFormat
@@ -292,5 +295,53 @@ class OnlineSearchRepositoryTest {
         ).getOrThrow()
 
         assertThat(result.map { it.trackName }).containsExactly("Pacific Coast Highway", "Genesis")
+    }
+
+    @Test
+    fun resolveFullStreamUrl_coalescesConcurrentCallsForSameTrack() = runTest {
+        val gate = CompletableDeferred<ResolvedAudioStream>()
+        var callCount = 0
+        val source = object : YouTubeStreamSource {
+            override suspend fun resolveBestAudioStream(query: String, preferM4a: Boolean): ResolvedAudioStream {
+                callCount++
+                return gate.await()
+            }
+        }
+        val repo = OnlineSearchRepository(fakeOkHttpClient { error("unused") }, source)
+        val track = OnlineTrackResult(
+            id = "42",
+            trackName = "Midnight City",
+            artistName = "M83",
+            albumName = "Hurry Up",
+        )
+
+        val d1 = async { repo.resolveFullStreamUrl(track) }
+        val d2 = async { repo.resolveFullStreamUrl(track) }
+        gate.complete(
+            ResolvedAudioStream(
+                url = "https://rr1---sn.googlevideo.com/videoplayback?id=42",
+                formatSuffix = "m4a",
+                mimeType = "audio/mp4",
+                bitrateKbps = 128,
+            ),
+        )
+
+        val results = awaitAll(d1, d2)
+        assertThat(callCount).isEqualTo(1)
+        assertThat(results.map { it.getOrThrow() }).containsExactly(
+            "https://rr1---sn.googlevideo.com/videoplayback?id=42",
+            "https://rr1---sn.googlevideo.com/videoplayback?id=42",
+        )
+    }
+
+    @Test
+    fun listThumbnailArtworkUrl_downsizesItunesUrlsAndPreservesOthers() {
+        assertThat(
+            OnlineSearchRepository.listThumbnailArtworkUrl("https://is1-ssl.mzstatic.com/image/thumb/Music/v4/600x600bb.jpg"),
+        ).isEqualTo("https://is1-ssl.mzstatic.com/image/thumb/Music/v4/200x200bb.jpg")
+        assertThat(
+            OnlineSearchRepository.listThumbnailArtworkUrl("https://i.ytimg.com/vi/rel1/hqdefault.jpg"),
+        ).isEqualTo("https://i.ytimg.com/vi/rel1/hqdefault.jpg")
+        assertThat(OnlineSearchRepository.listThumbnailArtworkUrl(null)).isNull()
     }
 }

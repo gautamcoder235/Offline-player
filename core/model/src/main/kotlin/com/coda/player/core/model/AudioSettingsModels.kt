@@ -13,6 +13,7 @@ data class AppSettings(
     val equalizerPreset: EqualizerPreset = EqualizerPreset.FLAT,
     val crossfadeDurationSec: Float = 0f,
     val albumAwareCrossfade: Boolean = true,
+    val listenTogetherBrokerUrl: String = "",
 )
 
 /**

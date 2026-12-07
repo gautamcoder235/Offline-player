@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -61,6 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,14 +79,16 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.coda.player.core.model.DownloadStatus
 import com.coda.player.core.model.DownloadTaskState
+import com.coda.player.core.model.ListenTogetherUiState
 import com.coda.player.core.model.OnlineTrackResult
-import com.coda.player.core.model.PlaybackUiState
 import com.coda.player.core.model.Playlist
 import com.coda.player.core.model.Track
+import com.coda.player.core.online.OnlineSearchRepository
 import com.coda.player.core.ui.components.AnimatedEqualizerBars
 import com.coda.player.core.ui.components.CodaPremiumIcons
 import com.coda.player.core.ui.theme.CodaPalette
 import com.coda.player.core.ui.theme.LocalCodaColors
+import com.coda.player.ui.library.PlaybackTrackStatus
 import com.coda.player.ui.player.CodaMinimalBg
 import com.coda.player.ui.player.CodaMinimalCardBg
 import com.coda.player.ui.player.CodaMinimalElevatedBg
@@ -93,12 +97,19 @@ import com.coda.player.ui.player.CodaMinimalSheetBg
 import com.coda.player.ui.player.CodaMinimalTextMuted
 import com.coda.player.ui.player.CodaMinimalTextPrimary
 import com.coda.player.ui.player.CodaMinimalTextSecondary
+import com.coda.player.ui.player.ListenTogetherModalSheet
+import com.coda.player.ui.player.ListenTogetherStatusPill
 import com.coda.player.ui.player.TrackArtwork
 import com.coda.player.ui.player.formatDurationMs
 import com.coda.player.viewmodel.DiscoveryChip
 import com.coda.player.viewmodel.OnlineAndSettingsViewModel
 import com.coda.player.viewmodel.PlayerViewModel
 import com.coda.player.viewmodel.PlayerViewModel.Companion.toDomainTrack
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+private val OnlineCardShape = RoundedCornerShape(12.dp)
+private val OnlineThumbShape = RoundedCornerShape(8.dp)
 
 private enum class SearchScope(val label: String) {
     ALL("All"),
@@ -110,8 +121,10 @@ private enum class SearchScope(val label: String) {
 fun OnlineSearchScreen(
     onlineViewModel: OnlineAndSettingsViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
+    onOpenListenTogether: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    var localListenTogetherOpen by remember { mutableStateOf(false) }
     val searchQuery by onlineViewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedChip by onlineViewModel.selectedChip.collectAsStateWithLifecycle()
     val discoveryChips by onlineViewModel.discoveryChips.collectAsStateWithLifecycle()
@@ -120,10 +133,99 @@ fun OnlineSearchScreen(
     val isSearching by onlineViewModel.isSearching.collectAsStateWithLifecycle()
     val searchError by onlineViewModel.searchError.collectAsStateWithLifecycle()
     val selectedIds by onlineViewModel.selectedIds.collectAsStateWithLifecycle()
-    val libraryTracks by onlineViewModel.libraryTracks.collectAsStateWithLifecycle()
+    val matchingLibraryTracks by onlineViewModel.matchingLibraryTracks.collectAsStateWithLifecycle()
+    val inLibraryResultIds by onlineViewModel.inLibraryResultIds.collectAsStateWithLifecycle()
     val playlists by onlineViewModel.playlists.collectAsStateWithLifecycle()
     val downloadQueue by onlineViewModel.downloadQueue.collectAsStateWithLifecycle()
-    val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
+    val listenTogetherState by playerViewModel.listenTogetherState.collectAsStateWithLifecycle()
+    val playbackStatusFlow = remember(playerViewModel) {
+        playerViewModel.playbackState
+            .map { PlaybackTrackStatus(trackId = it.currentTrack?.id, isPlaying = it.isPlaying) }
+            .distinctUntilChanged()
+    }
+    val initialPlaybackStatus = remember(playerViewModel) {
+        val current = playerViewModel.playbackState.value
+        PlaybackTrackStatus(trackId = current.currentTrack?.id, isPlaying = current.isPlaying)
+    }
+    val playbackStatus by playbackStatusFlow.collectAsStateWithLifecycle(initialValue = initialPlaybackStatus)
+    val latestResults by rememberUpdatedState(results)
+
+    val findLibraryTrackCallback = remember(onlineViewModel) {
+        { item: OnlineTrackResult -> onlineViewModel.findLibraryTrack(item) }
+    }
+    val onQueryChangeCallback = remember(onlineViewModel) {
+        { q: String -> onlineViewModel.updateSearchQuery(q) }
+    }
+    val onSubmitSearchCallback = remember(onlineViewModel) {
+        { q: String -> onlineViewModel.search(q) }
+    }
+    val onSelectChipCallback = remember(onlineViewModel) {
+        { label: String -> onlineViewModel.selectChip(label) }
+    }
+    val onShuffleForYouCallback = remember(onlineViewModel) {
+        { onlineViewModel.shuffleForYouDiscovery() }
+    }
+    val onPlayOnlineTrackCallback = remember(onlineViewModel, playerViewModel) {
+        { onlineTrack: OnlineTrackResult ->
+            val currentTrackId = playerViewModel.playbackState.value.currentTrack?.id
+            val localMatch = onlineViewModel.findLibraryTrack(onlineTrack)
+            val contextTracks = latestResults.map { item ->
+                onlineViewModel.findLibraryTrack(item)
+                    ?: item.toDomainTrack(streamUrlOverride = onlineViewModel.checkCachedStreamUrl(item))
+            }
+            if (localMatch != null) {
+                if (currentTrackId == localMatch.id) {
+                    playerViewModel.togglePlayPause()
+                } else {
+                    playerViewModel.playTrack(localMatch, contextTracks, PlayerViewModel.ONLINE_SEARCH_PLAYLIST_ID)
+                }
+            } else {
+                val expectedId = "online_${onlineTrack.id}"
+                if (currentTrackId == expectedId || currentTrackId == onlineTrack.id) {
+                    playerViewModel.togglePlayPause()
+                } else {
+                    playerViewModel.playOnlineTrackWithUpgrade(onlineTrack, contextTracks)
+                }
+            }
+        }
+    }
+    val onDownloadTrackCallback = remember(onlineViewModel) {
+        { track: OnlineTrackResult -> onlineViewModel.downloadTrack(track) }
+    }
+    val onToggleSelectionCallback = remember(onlineViewModel) {
+        { id: String -> onlineViewModel.toggleSelection(id) }
+    }
+    val onSelectAllCallback = remember(onlineViewModel) {
+        { onlineViewModel.selectAllResults() }
+    }
+    val onClearSelectionCallback = remember(onlineViewModel) {
+        { onlineViewModel.clearSelection() }
+    }
+    val onBatchDownloadCallback = remember(onlineViewModel) {
+        { selected: List<OnlineTrackResult> -> onlineViewModel.batchDownload(selected) }
+    }
+    val onAddToExistingPlaylistCallback = remember(onlineViewModel) {
+        { plId: String, selected: List<OnlineTrackResult> ->
+            onlineViewModel.addOnlineTracksToPlaylist(plId, selected)
+        }
+    }
+    val onCreatePlaylistCallback = remember(onlineViewModel) {
+        { name: String, desc: String?, color: String?, selected: List<OnlineTrackResult> ->
+            onlineViewModel.createPlaylistFromOnlineTracks(name, selected, desc, color)
+        }
+    }
+    val onPlayLibraryTrackCallback = remember(playerViewModel) {
+        { track: Track, queue: List<Track> ->
+            if (playerViewModel.playbackState.value.currentTrack?.id == track.id) {
+                playerViewModel.togglePlayPause()
+            } else {
+                playerViewModel.playTrack(track, queue)
+            }
+        }
+    }
+    val openListenTogetherCallback = remember(onOpenListenTogether) {
+        onOpenListenTogether ?: { localListenTogetherOpen = true }
+    }
 
     OnlineSearchScreenContent(
         searchQuery = searchQuery,
@@ -134,58 +236,38 @@ fun OnlineSearchScreen(
         isSearching = isSearching,
         searchError = searchError,
         selectedIds = selectedIds,
-        libraryTracks = libraryTracks,
+        matchingLibraryTracks = matchingLibraryTracks,
+        inLibraryResultIds = inLibraryResultIds,
         playlists = playlists,
         downloadQueue = downloadQueue,
-        playbackState = playbackState,
-        findLibraryTrack = { onlineViewModel.findLibraryTrack(it) },
-        onQueryChange = { onlineViewModel.updateSearchQuery(it) },
-        onSubmitSearch = { onlineViewModel.search(it) },
-        onSelectChip = { onlineViewModel.selectChip(it) },
-        onShuffleForYou = { onlineViewModel.shuffleForYouDiscovery() },
-        onPlayOnlineTrack = { onlineTrack ->
-            val localMatch = onlineViewModel.findLibraryTrack(onlineTrack)
-            val contextTracks = results.map { item ->
-                onlineViewModel.findLibraryTrack(item) ?: item.toDomainTrack()
-            }
-            if (localMatch != null) {
-                if (playbackState.currentTrack?.id == localMatch.id) {
-                    playerViewModel.togglePlayPause()
-                } else {
-                    playerViewModel.playTrack(localMatch, contextTracks, PlayerViewModel.ONLINE_SEARCH_PLAYLIST_ID)
-                }
-            } else {
-                val expectedId = "online_${onlineTrack.id}"
-                if (playbackState.currentTrack?.id == expectedId ||
-                    playbackState.currentTrack?.id == onlineTrack.id
-                ) {
-                    playerViewModel.togglePlayPause()
-                } else {
-                    playerViewModel.playOnlineTrackWithUpgrade(onlineTrack, contextTracks)
-                }
-            }
-        },
-        onPrefetch = { onlineViewModel.prefetchStream(it) },
-        onDownloadTrack = { onlineViewModel.downloadTrack(it) },
-        onToggleSelection = { onlineViewModel.toggleSelection(it) },
-        onSelectAll = { onlineViewModel.selectAllResults() },
-        onClearSelection = { onlineViewModel.clearSelection() },
-        onBatchDownload = { selected -> onlineViewModel.batchDownload(selected) },
-        onAddToExistingPlaylist = { plId, selected ->
-            onlineViewModel.addOnlineTracksToPlaylist(plId, selected)
-        },
-        onCreatePlaylist = { name, desc, color, selected ->
-            onlineViewModel.createPlaylistFromOnlineTracks(name, selected, desc, color)
-        },
-        onPlayLibraryTrack = { track, queue ->
-            if (playbackState.currentTrack?.id == track.id) {
-                playerViewModel.togglePlayPause()
-            } else {
-                playerViewModel.playTrack(track, queue)
-            }
-        },
+        activeTrackId = playbackStatus.trackId,
+        isPlaybackPlaying = playbackStatus.isPlaying,
+        findLibraryTrack = findLibraryTrackCallback,
+        onQueryChange = onQueryChangeCallback,
+        onSubmitSearch = onSubmitSearchCallback,
+        onSelectChip = onSelectChipCallback,
+        onShuffleForYou = onShuffleForYouCallback,
+        onPlayOnlineTrack = onPlayOnlineTrackCallback,
+        onDownloadTrack = onDownloadTrackCallback,
+        onToggleSelection = onToggleSelectionCallback,
+        onSelectAll = onSelectAllCallback,
+        onClearSelection = onClearSelectionCallback,
+        onBatchDownload = onBatchDownloadCallback,
+        onAddToExistingPlaylist = onAddToExistingPlaylistCallback,
+        onCreatePlaylist = onCreatePlaylistCallback,
+        onPlayLibraryTrack = onPlayLibraryTrackCallback,
+        listenTogetherState = listenTogetherState,
+        onOpenListenTogether = openListenTogetherCallback,
         modifier = modifier,
     )
+
+    if (onOpenListenTogether == null) {
+        ListenTogetherModalSheet(
+            isOpen = localListenTogetherOpen,
+            onDismiss = { localListenTogetherOpen = false },
+            viewModel = playerViewModel,
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -197,16 +279,17 @@ fun OnlineSearchScreenContent(
     isSearching: Boolean,
     searchError: String?,
     selectedIds: Set<String>,
-    libraryTracks: List<Track>,
+    matchingLibraryTracks: List<Track>,
+    inLibraryResultIds: Set<String>,
     playlists: List<Playlist>,
     downloadQueue: List<DownloadTaskState>,
-    playbackState: PlaybackUiState,
+    activeTrackId: String?,
+    isPlaybackPlaying: Boolean,
     findLibraryTrack: (OnlineTrackResult) -> Track?,
     onQueryChange: (String) -> Unit,
     onSubmitSearch: (String) -> Unit,
     onSelectChip: (String) -> Unit,
     onPlayOnlineTrack: (OnlineTrackResult) -> Unit,
-    onPrefetch: (OnlineTrackResult) -> Unit,
     onDownloadTrack: (OnlineTrackResult) -> Unit,
     onToggleSelection: (String) -> Unit,
     onSelectAll: () -> Unit,
@@ -218,6 +301,8 @@ fun OnlineSearchScreenContent(
     discoveryChips: List<DiscoveryChip> = OnlineAndSettingsViewModel.DISCOVERY_CHIPS,
     forYouSummary: String = "",
     onShuffleForYou: () -> Unit = {},
+    listenTogetherState: ListenTogetherUiState = ListenTogetherUiState(),
+    onOpenListenTogether: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalCodaColors.current
@@ -227,41 +312,46 @@ fun OnlineSearchScreenContent(
     var showNewPlaylistSheet by remember { mutableStateOf(false) }
 
     val trimmedQuery = searchQuery.trim()
-    val matchingLibraryTracks = remember(libraryTracks, trimmedQuery) {
-        if (trimmedQuery.isEmpty()) {
-            libraryTracks
-        } else {
-            val q = trimmedQuery.lowercase()
-            libraryTracks.filter { track ->
-                track.title.contains(q, ignoreCase = true) ||
-                    track.artist.contains(q, ignoreCase = true) ||
-                    track.album.contains(q, ignoreCase = true) ||
-                    (track.lyrics?.contains(q, ignoreCase = true) == true)
-            }
-        }
-    }
+    val hasSelection = selectedIds.isNotEmpty()
 
     val selectedTracks = remember(selectedIds, results) {
-        results.filter { it.id in selectedIds }
+        if (selectedIds.isEmpty()) emptyList() else results.filter { it.id in selectedIds }
+    }
+
+    val (downloadByQuery, downloadByTitleArtist) = remember(downloadQueue) {
+        if (downloadQueue.isEmpty()) {
+            emptyMap<String, DownloadTaskState>() to emptyMap<String, DownloadTaskState>()
+        } else {
+            val byQuery = HashMap<String, DownloadTaskState>(downloadQueue.size)
+            val byTitleArtist = HashMap<String, DownloadTaskState>(downloadQueue.size)
+            for (item in downloadQueue) {
+                val q = item.queryOrUrl.trim().lowercase()
+                if (q.isNotEmpty()) byQuery[q] = item
+                if (item.title.isNotBlank() || item.artist.isNotBlank()) {
+                    byTitleArtist["${item.title.trim().lowercase()}|${item.artist.trim().lowercase()}"] = item
+                }
+            }
+            byQuery to byTitleArtist
+        }
     }
 
     fun resolveDownloadState(track: OnlineTrackResult): DownloadTaskState? {
+        if (downloadByQuery.isEmpty() && downloadByTitleArtist.isEmpty()) return null
         val keyQuery = "${track.artistName} - ${track.trackName}".trim().lowercase()
-        return downloadQueue.lastOrNull {
-            it.queryOrUrl.trim().lowercase() == keyQuery ||
-                (it.title.equals(track.trackName, ignoreCase = true) &&
-                    it.artist.equals(track.artistName, ignoreCase = true))
-        }
+        return downloadByQuery[keyQuery]
+            ?: downloadByTitleArtist["${track.trackName.trim().lowercase()}|${track.artistName.trim().lowercase()}"]
     }
 
     fun isOnlineTrackPlaying(track: OnlineTrackResult): Boolean {
-        val current = playbackState.currentTrack ?: return false
-        if (!playbackState.isPlaying) return false
-        if (current.isOnline) {
-            return current.id == "online_${track.id}" || current.id == track.id
+        if (!isPlaybackPlaying || activeTrackId == null) return false
+        if (activeTrackId == "online_${track.id}" || activeTrackId == track.id) {
+            return true
         }
-        val libMatch = findLibraryTrack(track)
-        return libMatch != null && libMatch.id == current.id
+        if (track.id in inLibraryResultIds) {
+            val libMatch = findLibraryTrack(track)
+            return libMatch != null && libMatch.id == activeTrackId
+        }
+        return false
     }
 
     Box(
@@ -277,15 +367,55 @@ fun OnlineSearchScreenContent(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "Search",
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp,
-                    ),
-                    color = CodaMinimalTextPrimary,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Search",
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp,
+                        ),
+                        color = CodaMinimalTextPrimary,
+                    )
+
+                    if (listenTogetherState.isActive) {
+                        ListenTogetherStatusPill(
+                            state = listenTogetherState,
+                            onClick = onOpenListenTogether,
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 36.dp)
+                                .clip(CircleShape)
+                                .background(CodaMinimalSheetBg)
+                                .border(0.5.dp, CodaMinimalHairline, CircleShape)
+                                .clickable(onClick = onOpenListenTogether)
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Podcasts,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Listen Together",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = CodaMinimalTextPrimary,
+                            )
+                        }
+                    }
+                }
 
                 OutlinedTextField(
                     value = searchQuery,
@@ -518,8 +648,7 @@ fun OnlineSearchScreenContent(
                                     key = { _, t -> "lib_only_${t.id}" },
                                     contentType = { _, _ -> "library_track_card" },
                                 ) { _, track ->
-                                    val isPlayingThis = playbackState.isPlaying &&
-                                        playbackState.currentTrack?.id == track.id
+                                    val isPlayingThis = isPlaybackPlaying && activeTrackId == track.id
                                     LibrarySearchResultCard(
                                         track = track,
                                         isPlayingThis = isPlayingThis,
@@ -612,8 +741,13 @@ fun OnlineSearchScreenContent(
 
                             else -> {
                                 val resultsListState = rememberLazyListState()
-                                LaunchedEffect(trimmedQuery, scope, unifiedLibPreview.size) {
-                                    resultsListState.scrollToItem(0)
+                                var lastScrolledKey by rememberSaveable { mutableStateOf("$trimmedQuery|${scope.name}") }
+                                LaunchedEffect(trimmedQuery, scope) {
+                                    val nextKey = "$trimmedQuery|${scope.name}"
+                                    if (lastScrolledKey != nextKey) {
+                                        lastScrolledKey = nextKey
+                                        resultsListState.scrollToItem(0)
+                                    }
                                 }
                                 LazyColumn(
                                     state = resultsListState,
@@ -665,8 +799,7 @@ fun OnlineSearchScreenContent(
                                             key = { _, t -> "unified_lib_${t.id}" },
                                             contentType = { _, _ -> "library_track_card" },
                                         ) { _, track ->
-                                            val isPlayingThis = playbackState.isPlaying &&
-                                                playbackState.currentTrack?.id == track.id
+                                            val isPlayingThis = isPlaybackPlaying && activeTrackId == track.id
                                             LibrarySearchResultCard(
                                                 track = track,
                                                 isPlayingThis = isPlayingThis,
@@ -720,33 +853,22 @@ fun OnlineSearchScreenContent(
                                             key = { idx, item -> "online_${item.id}_$idx" },
                                             contentType = { _, _ -> "online_track_card" },
                                         ) { _, track ->
-                                            val inLib = findLibraryTrack(track) != null
+                                            val inLib = track.id in inLibraryResultIds
                                             val dlState = resolveDownloadState(track)
                                             val playingThis = isOnlineTrackPlaying(track)
-                                            val hasSelection = selectedIds.isNotEmpty()
+                                            val isSelected = track.id in selectedIds
 
                                             OnlineTrackResultCard(
                                                 track = track,
-                                                isSelectedProvider = { track.id in selectedIds },
+                                                isSelected = isSelected,
                                                 hasSelection = hasSelection,
                                                 isPlayingThis = playingThis,
                                                 inLibrary = inLib,
                                                 downloadState = dlState,
                                                 accentColor = accentColor,
-                                                onCardClick = {
-                                                    if (hasSelection) {
-                                                        onToggleSelection(track.id)
-                                                    } else {
-                                                        onPrefetch(track)
-                                                        onPlayOnlineTrack(track)
-                                                    }
-                                                },
-                                                onPlayClick = {
-                                                    onPrefetch(track)
-                                                    onPlayOnlineTrack(track)
-                                                },
-                                                onLongClick = { onToggleSelection(track.id) },
-                                                onDownload = { onDownloadTrack(track) },
+                                                onPlayOnlineTrack = onPlayOnlineTrack,
+                                                onToggleSelection = onToggleSelection,
+                                                onDownload = onDownloadTrack,
                                             )
                                         }
                                     } else if (isSearching) {
@@ -1002,23 +1124,39 @@ private fun LibrarySearchResultCard(
 @Composable
 private fun OnlineTrackResultCard(
     track: OnlineTrackResult,
-    isSelectedProvider: () -> Boolean,
+    isSelected: Boolean,
     hasSelection: Boolean,
     isPlayingThis: Boolean,
     inLibrary: Boolean,
     downloadState: DownloadTaskState?,
     accentColor: Color,
-    onCardClick: () -> Unit,
-    onPlayClick: () -> Unit,
-    onLongClick: () -> Unit,
-    onDownload: () -> Unit,
+    onPlayOnlineTrack: (OnlineTrackResult) -> Unit,
+    onToggleSelection: (String) -> Unit,
+    onDownload: (OnlineTrackResult) -> Unit,
 ) {
-    val isSelected = isSelectedProvider()
+    val onCardClick = remember(track, hasSelection, onPlayOnlineTrack, onToggleSelection) {
+        {
+            if (hasSelection) {
+                onToggleSelection(track.id)
+            } else {
+                onPlayOnlineTrack(track)
+            }
+        }
+    }
+    val onPlayClick = remember(track, onPlayOnlineTrack) {
+        { onPlayOnlineTrack(track) }
+    }
+    val onLongClick = remember(track.id, onToggleSelection) {
+        { onToggleSelection(track.id) }
+    }
+    val onDownloadClick = remember(track, onDownload) {
+        { onDownload(track) }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 60.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(OnlineCardShape)
             .background(
                 when {
                     isSelected -> accentColor.copy(alpha = 0.14f)
@@ -1033,7 +1171,7 @@ private fun OnlineTrackResultCard(
                     isPlayingThis -> accentColor.copy(alpha = 0.45f)
                     else -> CodaMinimalHairline
                 },
-                RoundedCornerShape(12.dp),
+                OnlineCardShape,
             )
             .combinedClickable(
                 onClick = onCardClick,
@@ -1067,11 +1205,14 @@ private fun OnlineTrackResultCard(
             }
         }
 
+        val thumbnailUrl = remember(track.artworkUrl) {
+            OnlineSearchRepository.listThumbnailArtworkUrl(track.artworkUrl)
+        }
         TrackArtwork(
-            coverArt = track.artworkUrl,
+            coverArt = thumbnailUrl,
             title = track.trackName,
             artist = track.artistName,
-            cornerRadius = 8.dp,
+            shape = OnlineThumbShape,
             iconSize = 20.dp,
             modifier = Modifier.size(48.dp),
         )
@@ -1090,7 +1231,7 @@ private fun OnlineTrackResultCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val dur = formatDurationMs(track.durationMs)
+            val dur = remember(track.durationMs) { formatDurationMs(track.durationMs) }
             Text(
                 text = "${track.artistName} • $dur",
                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -1125,7 +1266,7 @@ private fun OnlineTrackResultCard(
                 inLibrary = inLibrary,
                 downloadState = downloadState,
                 accentColor = accentColor,
-                onDownload = onDownload,
+                onDownload = onDownloadClick,
             )
         }
     }

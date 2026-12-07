@@ -35,6 +35,7 @@ import com.coda.player.core.online.LyricsRepository
 import com.coda.player.core.online.OnlineSearchRepository
 import com.coda.player.viewmodel.OnlineAndSettingsViewModel
 import com.coda.player.viewmodel.PlayerViewModel
+import com.coda.player.viewmodel.PlayerViewModel.Companion.toDomainTrack
 import com.google.common.truth.Truth.assertThat
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -48,6 +49,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -684,5 +686,167 @@ class PlayerAndOnlineViewModelTest {
 
         assertThat(vm.results.value.map { it.trackName }).containsExactly("Genesis")
         assertThat(vm.forYouSummary.value).contains("Daft Punk")
+    }
+
+    @Test
+    fun autoPlayNextOnlineTrack_upgradesPreviewAndPreResolvesUpcomingOnlineTrack() = runTest {
+        val env = createMockPlayerEnv()
+        val queueStateFlow = MutableStateFlow(QueueUiState())
+        every { env.playbackController.queueState } returns queueStateFlow
+
+        val track1 = OnlineTrackResult(
+            id = "101",
+            trackName = "Song One",
+            artistName = "Artist One",
+            albumName = "Album One",
+            previewUrl = "https://audio-ssl.itunes.apple.com/preview_1.m4a",
+            durationMs = 200_000L,
+        )
+        val track2 = OnlineTrackResult(
+            id = "102",
+            trackName = "Song Two",
+            artistName = "Artist Two",
+            albumName = "Album Two",
+            previewUrl = "https://audio-ssl.itunes.apple.com/preview_2.m4a",
+            durationMs = 210_000L,
+        )
+        val track3NoPreview = OnlineTrackResult(
+            id = "103",
+            trackName = "Song Three",
+            artistName = "Artist Three",
+            albumName = "Recommended Mix",
+            previewUrl = null,
+            durationMs = 195_000L,
+        )
+
+        val domain1 = track1.toDomainTrack(streamUrlOverride = "https://cdn.example.com/full_1.m4a")
+        val domain2Preview = track2.toDomainTrack()
+        val domain3NoPreview = track3NoPreview.toDomainTrack()
+
+        coEvery {
+            env.onlineSearchRepo.resolveFullStreamUrl(match { it.trackName == "Song Two" })
+        } returns Result.success("https://cdn.example.com/full_2.m4a")
+        coEvery {
+            env.onlineSearchRepo.resolveFullStreamUrl(match { it.trackName == "Song Three" })
+        } returns Result.success("https://cdn.example.com/full_3.m4a")
+        coEvery { env.playbackController.upgradeActiveStream("https://cdn.example.com/full_2.m4a") } returns true
+        coEvery {
+            env.playbackController.startResolvedOnlineStreamIfCurrent("online_103", "https://cdn.example.com/full_3.m4a")
+        } returns true
+
+        val vm = PlayerViewModel(
+            context = null,
+            playbackController = env.playbackController,
+            playlistRepository = env.playlistRepo,
+            libraryRepository = env.libraryRepo,
+            onlineSearchRepository = env.onlineSearchRepo,
+            lyricsRepository = env.lyricsRepo,
+            ioDispatcher = mainDispatcherRule.dispatcher,
+        )
+
+        // 1. Pre-resolving upcoming track2 in queueState updates its metadata with full URL
+        queueStateFlow.value = QueueUiState(
+            currentTrack = domain1,
+            contextQueue = listOf(domain1, domain2Preview, domain3NoPreview),
+        )
+        env.playbackState.value = PlaybackUiState(currentTrack = domain1, isPlaying = true)
+        advanceUntilIdle()
+
+        verify {
+            env.playbackController.updateTrackMetadata(
+                match { it.id == "online_102" && it.streamUrl == "https://cdn.example.com/full_2.m4a" },
+            )
+        }
+
+        // 2. Auto-advance to track2 when it is still on previewUrl triggers upgradeActiveStream
+        env.playbackState.value = PlaybackUiState(currentTrack = domain2Preview, isPlaying = true)
+        advanceUntilIdle()
+
+        coVerify(atLeast = 1) {
+            env.playbackController.upgradeActiveStream("https://cdn.example.com/full_2.m4a")
+        }
+
+        // 3. Auto-advance to previewless track3 triggers startResolvedOnlineStreamIfCurrent
+        env.playbackState.value = PlaybackUiState(currentTrack = domain3NoPreview, isPlaying = false)
+        advanceUntilIdle()
+
+        coVerify(atLeast = 1) {
+            env.playbackController.startResolvedOnlineStreamIfCurrent("online_103", "https://cdn.example.com/full_3.m4a")
+        }
+    }
+
+    @Test
+    fun onlineSearchIndexing_filtersLibraryTracksAndMatchesInLibraryResults() = runTest {
+        val localSong = Track(
+            id = "lib_blinding",
+            filePath = "/music/blinding.m4a",
+            title = "Blinding Lights",
+            artist = "The Weeknd",
+            album = "After Hours",
+            lyrics = "I said ooh I'm blinded by the lights",
+        )
+        val otherSong = Track(
+            id = "lib_other",
+            filePath = "/music/other.mp3",
+            title = "Midnight City",
+            artist = "M83",
+            album = "Hurry Up",
+            lyrics = "Waiting in a car",
+        )
+        val onlineMatch = OnlineTrackResult(
+            id = "it_1",
+            trackName = "Blinding Lights (feat. Rosalía)",
+            artistName = "The Weeknd",
+            albumName = "After Hours",
+        )
+        val onlineNew = OnlineTrackResult(
+            id = "it_2",
+            trackName = "Starboy",
+            artistName = "The Weeknd",
+            albumName = "Starboy",
+        )
+
+        val onlineRepo = mockk<OnlineSearchRepository>(relaxed = true) {
+            coEvery { search(any(), any(), any()) } returns Result.success(listOf(onlineMatch, onlineNew))
+        }
+        val vm = OnlineAndSettingsViewModel(
+            onlineSearchRepository = onlineRepo,
+            downloaderRepository = mockk(relaxed = true) {
+                every { downloadQueue } returns MutableStateFlow(emptyList())
+                every { logs } returns MutableStateFlow(emptyList())
+                every { completedDownloads } returns MutableSharedFlow()
+            },
+            libraryRepository = mockk(relaxed = true) {
+                every { tracks } returns MutableStateFlow(listOf(localSong, otherSong))
+                every { isScanning } returns MutableStateFlow(false)
+            },
+            playlistRepository = mockk(relaxed = true) {
+                every { playlists } returns MutableStateFlow(emptyList())
+                every { likedTrackIds } returns MutableStateFlow(emptySet())
+            },
+            settingsRepository = mockk(relaxed = true) {
+                every { appSettings } returns MutableStateFlow(AppSettings())
+                every { smartPlaybackSettings } returns MutableStateFlow(SmartPlaybackSettings())
+                every { themeConfig } returns MutableStateFlow(ThemeConfig())
+            },
+            appUpdateRepository = mockk(relaxed = true),
+            smartPlaybackMonitor = mockk(relaxed = true) {
+                every { status } returns MutableStateFlow(SmartPlaybackStatus())
+            },
+            audioOutputManager = mockk(relaxed = true) {
+                every { audioDevices } returns MutableStateFlow(emptyList())
+            },
+            playbackController = mockk(relaxed = true),
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            autoLoadInitialChip = false,
+        )
+        vm.updateSearchQuery("blinded")
+        advanceUntilIdle()
+
+        assertThat(vm.findLibraryTrack(onlineMatch)).isEqualTo(localSong)
+        assertThat(vm.findLibraryTrack(onlineNew)).isNull()
+        assertThat(vm.matchingLibraryTracks.first { it.size == 1 }).containsExactly(localSong)
+        assertThat(vm.inLibraryResultIds.first { it.isNotEmpty() }).containsExactly("it_1")
+        advanceUntilIdle()
     }
 }

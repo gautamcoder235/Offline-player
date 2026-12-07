@@ -181,12 +181,33 @@ class PlaybackController(
         contextQueue: List<Track>? = null,
         sourcePlaylistId: String? = null,
     ) {
+        playTrack(
+            track = track,
+            contextQueue = contextQueue,
+            sourcePlaylistId = sourcePlaylistId,
+            startPositionMs = 0L,
+            autoPlay = true,
+        )
+    }
+
+    fun playTrack(
+        track: Track,
+        contextQueue: List<Track>?,
+        sourcePlaylistId: String?,
+        startPositionMs: Long,
+        autoPlay: Boolean,
+    ) {
         if (sourcePlaylistId != null || contextQueue != null) {
             playingPlaylistId = sourcePlaylistId
         }
         finalizeSession(completed = false)
         queueManager.playTrack(track, contextQueue)
-        startPlaybackForTrack(track, isCrossfade = false)
+        startPlaybackForTrack(
+            track = track,
+            isCrossfade = false,
+            startPositionMs = startPositionMs,
+            autoPlay = autoPlay,
+        )
     }
 
     fun playQueueTrack(index: Int) {
@@ -299,6 +320,21 @@ class PlaybackController(
         }
     }
 
+    suspend fun startResolvedOnlineStreamIfCurrent(trackId: String, streamUrl: String): Boolean =
+        withContext(mainDispatcher) {
+            if (streamUrl.isBlank()) return@withContext false
+            val cur = _playbackState.value.currentTrack ?: return@withContext false
+            if (cur.id != trackId) return@withContext false
+            val updated = cur.copy(streamUrl = streamUrl)
+            queueManager.updateTrackMetadata(updated)
+            if (engine.hasLoadedMediaForTrack(trackId)) {
+                upgradeActiveStream(streamUrl)
+            } else {
+                startPlaybackForTrack(updated, isCrossfade = false)
+                true
+            }
+        }
+
     fun setVolume(volume: Float) {
         val clamped = volume.coerceIn(0f, 1f)
         engine.setVolume(clamped)
@@ -349,6 +385,25 @@ class PlaybackController(
         scope.launch(ioDispatcher) {
             settingsRepository.updatePlaybackPreferences { it.copy(playbackSpeed = clamped) }
         }
+    }
+
+    /**
+     * Applies a temporary playback speed adjustment (e.g. Listen Together drift nudging)
+     * without overwriting the user's persisted playback speed preference.
+     */
+    fun setTransientSyncSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.25f, 3.0f)
+        engine.setPlaybackSpeed(clamped)
+        _playbackState.value = _playbackState.value.copy(playbackSpeed = clamped)
+    }
+
+    /**
+     * Restores the user's persisted playback speed after Listen Together drift nudging ends.
+     */
+    fun restorePersistedPlaybackSpeed() {
+        val persisted = (latestPlaybackPreferences?.playbackSpeed ?: 1.0f).coerceIn(0.25f, 3.0f)
+        engine.setPlaybackSpeed(persisted)
+        _playbackState.value = _playbackState.value.copy(playbackSpeed = persisted)
     }
 
     fun restoreLastTrackIfNeeded(tracks: List<Track>) {
@@ -534,7 +589,12 @@ class PlaybackController(
         }
     }
 
-    private fun startPlaybackForTrack(track: Track, isCrossfade: Boolean) {
+    private fun startPlaybackForTrack(
+        track: Track,
+        isCrossfade: Boolean,
+        startPositionMs: Long = 0L,
+        autoPlay: Boolean = true,
+    ) {
         val uri = track.resolvePlaybackUri()
         if (uri.isBlank()) {
             _playbackState.value = _playbackState.value.copy(
@@ -546,15 +606,18 @@ class PlaybackController(
         }
 
         ensureMediaServiceStarted()
-        smartPlaybackMonitor.requestAudioFocus()
-        smartPlaybackMonitor.reportUserAction(SmartPlaybackStateMachine.UserAction.PLAY)
+        if (autoPlay) {
+            smartPlaybackMonitor.requestAudioFocus()
+            smartPlaybackMonitor.reportUserAction(SmartPlaybackStateMachine.UserAction.PLAY)
+        }
         beginSession(track)
 
         val fallbackDurationMs = (track.durationSec * 1000.0).toLong().coerceAtLeast(0L)
+        val clampedStartPos = startPositionMs.coerceAtLeast(0L)
         _playbackState.value = _playbackState.value.copy(
             currentTrack = track,
-            isPlaying = true,
-            positionMs = 0L,
+            isPlaying = autoPlay,
+            positionMs = clampedStartPos,
             durationMs = fallbackDurationMs,
             playingPlaylistId = playingPlaylistId,
             errorMessage = null,
@@ -573,10 +636,14 @@ class PlaybackController(
                 trackKey = track.id,
                 streamUrl = uri,
                 replayGainDb = track.replayGainDb,
-                startPositionMs = 0L,
+                startPositionMs = clampedStartPos,
             )
+            if (!autoPlay) {
+                engine.pauseImmediate()
+                _playbackState.value = _playbackState.value.copy(isPlaying = false)
+            }
         }
-        persistLastTrackPosition(0L)
+        persistLastTrackPosition(clampedStartPos)
     }
 
     private fun advanceToNext(isAutoAdvance: Boolean, isCrossfade: Boolean) {

@@ -37,10 +37,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.coda.player.core.model.ListenTogetherUiState
 import com.coda.player.core.model.PlaybackUiState
 import com.coda.player.core.model.SmartPlaybackStatus
 import com.coda.player.core.model.Track
@@ -69,8 +73,16 @@ import com.coda.player.core.ui.components.AnimatedHeart
 import com.coda.player.core.ui.theme.LocalCodaColors
 import com.coda.player.core.ui.theme.codaLiquidGlassSurface
 import com.coda.player.viewmodel.PlayerViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+
+@Immutable
+private data class PlayerBarTrackSnapshot(
+    val currentTrack: Track? = null,
+    val isPlaying: Boolean = false,
+)
 
 @Composable
 fun PlayerBar(
@@ -80,44 +92,106 @@ fun PlayerBar(
     onToggleQueue: () -> Unit = {},
     onOpenEqualizer: () -> Unit = {},
     onOpenLyrics: (() -> Unit)? = null,
+    onOpenListenTogether: (() -> Unit)? = null,
     isQueueOpen: Boolean = false,
     isLyricsOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-    val queueState by viewModel.queueState.collectAsStateWithLifecycle()
+    var localListenTogetherOpen by remember { mutableStateOf(false) }
+    val trackSnapshotFlow = remember(viewModel) {
+        viewModel.playbackState
+            .map { PlayerBarTrackSnapshot(currentTrack = it.currentTrack, isPlaying = it.isPlaying) }
+            .distinctUntilChanged()
+    }
+    val initialTrackSnapshot = remember(viewModel) {
+        val current = viewModel.playbackState.value
+        PlayerBarTrackSnapshot(currentTrack = current.currentTrack, isPlaying = current.isPlaying)
+    }
+    val trackSnapshot by trackSnapshotFlow.collectAsStateWithLifecycle(initialValue = initialTrackSnapshot)
+
+    val progressFlow = remember(viewModel) {
+        viewModel.playbackState
+            .map { state ->
+                val dur = state.durationMs.coerceAtLeast(0L)
+                if (dur > 0L) (state.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+            }
+            .distinctUntilChanged()
+    }
+    val initialProgress = remember(viewModel) {
+        val state = viewModel.playbackState.value
+        val dur = state.durationMs.coerceAtLeast(0L)
+        if (dur > 0L) (state.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+    }
+    val progressState = progressFlow.collectAsStateWithLifecycle(initialValue = initialProgress)
+
+    val queueCountFlow = remember(viewModel) {
+        viewModel.queueState.map { it.userQueue.size }.distinctUntilChanged()
+    }
+    val queueCount by queueCountFlow.collectAsStateWithLifecycle(
+        initialValue = viewModel.queueState.value.userQueue.size,
+    )
     val likedIds by viewModel.likedIds.collectAsStateWithLifecycle()
     val smartStatus by viewModel.smartPlaybackStatus.collectAsStateWithLifecycle()
     val sleepPreset by viewModel.sleepTimerPreset.collectAsStateWithLifecycle()
     val sleepRemainingMs by viewModel.sleepTimerRemainingMs.collectAsStateWithLifecycle()
+    val listenTogetherState by viewModel.listenTogetherState.collectAsStateWithLifecycle()
 
-    val currentTrack = playbackState.currentTrack
+    val currentTrack = trackSnapshot.currentTrack
     val isLiked = currentTrack != null && currentTrack.id in likedIds
+    val trackPlaybackState = remember(trackSnapshot) {
+        PlaybackUiState(
+            currentTrack = trackSnapshot.currentTrack,
+            isPlaying = trackSnapshot.isPlaying,
+        )
+    }
+    val onToggleLike = remember(viewModel) { { viewModel.toggleCurrentTrackLike() } }
+    val onTogglePlayPause = remember(viewModel) { { viewModel.togglePlayPause() } }
+    val onPrevious = remember(viewModel) { { viewModel.previous() } }
+    val onNext = remember(viewModel) { { viewModel.next() } }
+    val onSeekTo = remember(viewModel) { { pos: Long -> viewModel.seekTo(pos) } }
+    val onToggleShuffle = remember(viewModel) { { viewModel.toggleShuffle() } }
+    val onCycleRepeat = remember(viewModel) { { viewModel.cycleRepeat() } }
+    val onSelectSleepTimer = remember(viewModel) { { min: Int? -> viewModel.setSleepTimer(min) } }
+    val progressProvider = remember(progressState) { { progressState.value } }
+    val openListenTogetherCallback = remember(onOpenListenTogether) {
+        onOpenListenTogether ?: { localListenTogetherOpen = true }
+    }
 
     PlayerBarContent(
-        playbackState = playbackState,
-        queueCount = queueState.userQueue.size,
+        playbackState = trackPlaybackState,
+        queueCount = queueCount,
         isLiked = isLiked,
         smartPlaybackStatus = smartStatus,
         sleepTimerPreset = sleepPreset,
         sleepTimerRemainingMs = sleepRemainingMs,
+        listenTogetherState = listenTogetherState,
         isQueueOpen = isQueueOpen,
         isLyricsOpen = isLyricsOpen,
         onOpenTheater = onOpenTheater,
         onLocateTrack = onLocateTrack,
-        onToggleLike = { viewModel.toggleCurrentTrackLike() },
-        onTogglePlayPause = { viewModel.togglePlayPause() },
-        onPrevious = { viewModel.previous() },
-        onNext = { viewModel.next() },
-        onSeekTo = { viewModel.seekTo(it) },
-        onToggleShuffle = { viewModel.toggleShuffle() },
-        onCycleRepeat = { viewModel.cycleRepeat() },
+        onToggleLike = onToggleLike,
+        onTogglePlayPause = onTogglePlayPause,
+        onPrevious = onPrevious,
+        onNext = onNext,
+        onSeekTo = onSeekTo,
+        onToggleShuffle = onToggleShuffle,
+        onCycleRepeat = onCycleRepeat,
         onToggleQueue = onToggleQueue,
         onOpenEqualizer = onOpenEqualizer,
         onOpenLyrics = onOpenLyrics,
-        onSelectSleepTimer = { viewModel.setSleepTimer(it) },
+        onSelectSleepTimer = onSelectSleepTimer,
+        onOpenListenTogether = openListenTogetherCallback,
+        progressProvider = progressProvider,
         modifier = modifier,
     )
+
+    if (onOpenListenTogether == null) {
+        ListenTogetherModalSheet(
+            isOpen = localListenTogetherOpen,
+            onDismiss = { localListenTogetherOpen = false },
+            viewModel = viewModel,
+        )
+    }
 }
 
 @Suppress("UNUSED_PARAMETER")
@@ -130,6 +204,7 @@ fun PlayerBarContent(
     smartPlaybackStatus: SmartPlaybackStatus = SmartPlaybackStatus(),
     sleepTimerPreset: Int? = null,
     sleepTimerRemainingMs: Long? = null,
+    listenTogetherState: ListenTogetherUiState = ListenTogetherUiState(),
     isQueueOpen: Boolean = false,
     isLyricsOpen: Boolean = false,
     onOpenTheater: () -> Unit,
@@ -145,6 +220,8 @@ fun PlayerBarContent(
     onOpenEqualizer: () -> Unit = {},
     onOpenLyrics: (() -> Unit)? = null,
     onSelectSleepTimer: (Int?) -> Unit = {},
+    onOpenListenTogether: () -> Unit = {},
+    progressProvider: (() -> Float)? = null,
     modifier: Modifier = Modifier,
 ) {
     val currentTrack = playbackState.currentTrack ?: return
@@ -189,6 +266,17 @@ fun PlayerBarContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        AnimatedVisibility(
+            visible = listenTogetherState.isActive,
+            enter = fadeIn(tween(180)) + slideInVertically { it / 3 },
+            exit = fadeOut(tween(140)) + slideOutVertically { it / 3 },
+        ) {
+            ListenTogetherStatusPill(
+                state = listenTogetherState,
+                onClick = onOpenListenTogether,
+            )
+        }
+
         // Minimal Smart Playback Status Pill when interrupted by external audio
         AnimatedVisibility(
             visible = smartPlaybackStatus.isPausedByExternalAudio,
@@ -322,7 +410,7 @@ fun PlayerBarContent(
                             topLeft = Offset(0f, y),
                             size = Size(size.width, barHeightPx),
                         )
-                        val progressW = (size.width * latestFraction).coerceIn(0f, size.width)
+                        val progressW = (size.width * (progressProvider?.invoke() ?: latestFraction)).coerceIn(0f, size.width)
                         if (progressW > 0f) {
                             drawRect(
                                 color = accentColor,

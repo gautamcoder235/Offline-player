@@ -40,6 +40,7 @@ import com.coda.player.core.online.OnlineSearchRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -48,7 +49,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -144,6 +148,48 @@ class OnlineAndSettingsViewModel(
     val playlists: StateFlow<List<Playlist>> = playlistRepository.playlists
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+@kotlin.OptIn(FlowPreview::class)
+    val matchingLibraryTracks: StateFlow<List<Track>> = combine(
+        libraryTracks,
+        _searchQuery
+            .map { it.trim() }
+            .distinctUntilChanged()
+            .debounce { if (it.isEmpty()) 0L else LIBRARY_FILTER_DEBOUNCE_MS },
+    ) { tracks, trimmedQuery ->
+        if (trimmedQuery.isEmpty()) {
+            tracks
+        } else {
+            tracks.filter { track ->
+                track.title.contains(trimmedQuery, ignoreCase = true) ||
+                    track.artist.contains(trimmedQuery, ignoreCase = true) ||
+                    track.album.contains(trimmedQuery, ignoreCase = true) ||
+                    (track.lyrics?.contains(trimmedQuery, ignoreCase = true) == true)
+            }
+        }
+    }
+        .flowOn(ioDispatcher)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), libraryTracks.value)
+
+    private data class IndexedLibraryTrack(
+        val track: Track,
+        val normalizedArtist: String,
+        val artistTokens: List<String>,
+    )
+
+    private class LibraryTrackIndex(
+        val sourceTracks: List<Track>,
+        val byNormalizedTitle: Map<String, List<IndexedLibraryTrack>>,
+    )
+
+    private val libraryIndex: StateFlow<LibraryTrackIndex> = libraryTracks
+        .map { tracks -> buildLibraryIndex(tracks) }
+        .flowOn(ioDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = LibraryTrackIndex(emptyList(), emptyMap()),
+        )
+
     private val playEventsFlow: Flow<List<PlayEvent>> = playHistoryDao
         ?.observePlayHistory()
         ?.map { entities -> entities.map { it.toDomain() } }
@@ -164,7 +210,9 @@ class OnlineAndSettingsViewModel(
             playlists = allPlaylists,
             events = events,
         )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, UserTasteProfile())
+    }
+        .flowOn(ioDispatcher)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserTasteProfile())
 
     val discoveryChips: StateFlow<List<DiscoveryChip>> = tasteProfile
         .map { buildPersonalizedDiscoveryChips(it) }
@@ -355,13 +403,18 @@ class OnlineAndSettingsViewModel(
         }
     }
 
+    fun checkCachedStreamUrl(track: OnlineTrackResult): String? =
+        onlineSearchRepository.checkCachedStreamUrl(track)
+
+    private var warmStreamsJob: Job? = null
+
     private fun warmTopResultsStreams(items: List<OnlineTrackResult>) {
-        if (items.isEmpty()) return
-        viewModelScope.launch(ioDispatcher) {
-            for (track in items.take(2)) {
-                if (onlineSearchRepository.checkCachedStreamUrl(track) == null) {
-                    runCatching { onlineSearchRepository.resolveFullStreamUrl(track) }
-                }
+        warmStreamsJob?.cancel()
+        val topTrack = items.firstOrNull() ?: return
+        warmStreamsJob = viewModelScope.launch(ioDispatcher) {
+            delay(WARM_STREAM_DELAY_MS)
+            if (onlineSearchRepository.checkCachedStreamUrl(topTrack) == null) {
+                runCatching { onlineSearchRepository.resolveFullStreamUrl(topTrack) }
             }
         }
     }
@@ -468,8 +521,20 @@ class OnlineAndSettingsViewModel(
         val libTracks = libraryTracks.value
         if (libTracks.isEmpty()) return null
         val targetTitle = normalizeSearchText(onlineTrack.trackName)
-        val targetArtist = normalizeSearchText(onlineTrack.artistName)
         if (targetTitle.isEmpty()) return null
+        val targetArtist = normalizeSearchText(onlineTrack.artistName)
+
+        val currentIndex = libraryIndex.value
+        if (currentIndex.sourceTracks === libTracks) {
+            val candidates = currentIndex.byNormalizedTitle[targetTitle] ?: return null
+            candidates.firstOrNull { it.normalizedArtist == targetArtist }?.let { return it.track }
+            val targetTokens = splitArtistTokens(onlineTrack.artistName)
+            return candidates.firstOrNull { candidate ->
+                val candArtist = candidate.normalizedArtist
+                if (targetArtist.isEmpty() || candArtist.isEmpty()) return@firstOrNull true
+                candidate.artistTokens.any { it in targetArtist } || targetTokens.any { it in candArtist }
+            }?.track
+        }
 
         libTracks.firstOrNull {
             normalizeSearchText(it.title) == targetTitle &&
@@ -484,6 +549,38 @@ class OnlineAndSettingsViewModel(
             val candTokens = splitArtistTokens(candidate.artist)
             candTokens.any { it in targetArtist } || targetTokens.any { it in candArtist }
         }
+    }
+
+    val inLibraryResultIds: StateFlow<Set<String>> = combine(
+        _results,
+        libraryIndex,
+    ) { items, _ ->
+        if (items.isEmpty()) {
+            emptySet()
+        } else {
+            items.mapNotNullTo(HashSet(items.size)) { item ->
+                if (findLibraryTrack(item) != null) item.id else null
+            }
+        }
+    }
+        .flowOn(ioDispatcher)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptySet())
+
+    private fun buildLibraryIndex(tracks: List<Track>): LibraryTrackIndex {
+        if (tracks.isEmpty()) return LibraryTrackIndex(tracks, emptyMap())
+        val map = HashMap<String, MutableList<IndexedLibraryTrack>>(tracks.size)
+        for (track in tracks) {
+            val normTitle = normalizeSearchText(track.title)
+            if (normTitle.isEmpty()) continue
+            val normArtist = normalizeSearchText(track.artist)
+            val entry = IndexedLibraryTrack(
+                track = track,
+                normalizedArtist = normArtist,
+                artistTokens = splitArtistTokens(track.artist),
+            )
+            map.getOrPut(normTitle) { ArrayList(2) }.add(entry)
+        }
+        return LibraryTrackIndex(tracks, map)
     }
 
     // ── Downloader Actions ───────────────────────────────────────────────────────
@@ -659,6 +756,12 @@ class OnlineAndSettingsViewModel(
         playbackController.setPlaybackSpeed(speed)
     }
 
+    fun setListenTogetherBrokerUrl(url: String) {
+        viewModelScope.launch(ioDispatcher) {
+            settingsRepository.setListenTogetherBrokerUrl(url)
+        }
+    }
+
     fun fetchMissingArtwork() {
         val cur = _batchMetadataState.value
         if (cur.isFetchingArtwork || cur.isFetchingLyrics) return
@@ -793,6 +896,8 @@ class OnlineAndSettingsViewModel(
         const val FALLBACK_TOP_HITS_LABEL = "Top Hits"
         const val DEFAULT_CHIP_LABEL = FOR_YOU_CHIP_LABEL
         private const val SEARCH_DEBOUNCE_MS = 350L
+        private const val LIBRARY_FILTER_DEBOUNCE_MS = 100L
+        private const val WARM_STREAM_DELAY_MS = 900L
 
         val DISCOVERY_CHIPS: List<DiscoveryChip> = listOf(
             DiscoveryChip("Top Hits", "Top Hits"),

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material3.CircularProgressIndicator
@@ -86,6 +87,8 @@ import com.coda.player.core.model.ThemeConfig
 import com.coda.player.core.model.Track
 import com.coda.player.core.model.UpdateCheckResult
 import com.coda.player.core.model.UpdateStatus
+import com.coda.player.core.online.SsrfGuard
+import com.coda.player.core.online.listentogether.MqttWebSocketTransport
 import com.coda.player.core.ui.theme.CodaPalette
 import com.coda.player.core.ui.theme.LocalCodaColors
 import com.coda.player.viewmodel.BatchMetadataState
@@ -162,6 +165,7 @@ fun SettingsScreen(
         onRemoveExcludedUsage = { viewModel.removeExcludedUsage(it) },
         onRefreshSmartStatus = { viewModel.refreshSmartPlaybackStatus() },
         onCheckForUpdates = { viewModel.checkForUpdates() },
+        onListenTogetherBrokerUrlChange = { viewModel.setListenTogetherBrokerUrl(it) },
         modifier = modifier,
     )
 }
@@ -200,6 +204,7 @@ fun SettingsScreenContent(
     onRemoveExcludedUsage: (String) -> Unit,
     onRefreshSmartStatus: () -> Unit,
     onCheckForUpdates: () -> Unit,
+    onListenTogetherBrokerUrlChange: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val totalBytes = remember(libraryTracks) { libraryTracks.sumOf { it.sizeBytes } }
@@ -297,6 +302,15 @@ fun SettingsScreenContent(
                     onAddExcludedUsage = onAddExcludedUsage,
                     onRemoveExcludedUsage = onRemoveExcludedUsage,
                     onRefreshStatus = onRefreshSmartStatus,
+                )
+            }
+        }
+
+        item(key = "group_listen_together") {
+            SettingsGroup(title = "Listen Together") {
+                ListenTogetherBrokerSection(
+                    brokerUrl = appSettings.listenTogetherBrokerUrl,
+                    onSaveBrokerUrl = onListenTogetherBrokerUrlChange,
                 )
             }
         }
@@ -1633,6 +1647,144 @@ private fun MetadataEnrichmentSection(
                 style = MaterialTheme.typography.labelLarge,
                 color = colors.accent,
             )
+        }
+    }
+}
+
+@Composable
+private fun ListenTogetherBrokerSection(
+    brokerUrl: String,
+    onSaveBrokerUrl: (String) -> Unit,
+) {
+    val colors = LocalCodaColors.current
+    var draft by rememberSaveable(brokerUrl) { mutableStateOf(brokerUrl) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Podcasts,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(18.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Custom MQTT Broker URL (Optional)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CodaPalette.TextPrimary,
+                )
+                Text(
+                    text = "Default failover: ${MqttWebSocketTransport.DEFAULT_BROKERS.first()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CodaPalette.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = draft,
+            onValueChange = {
+                draft = it
+                validationError = null
+            },
+            singleLine = true,
+            placeholder = {
+                Text(
+                    text = "wss://broker.emqx.io:8084/mqtt",
+                    color = CodaPalette.TextMuted,
+                )
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    val trimmed = draft.trim()
+                    if (trimmed.isEmpty() || SsrfGuard.isSafeWebSocketUrl(trimmed)) {
+                        validationError = null
+                        onSaveBrokerUrl(trimmed)
+                    } else {
+                        validationError = "Enter a valid public wss:// URL"
+                    }
+                },
+            ),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = CodaPalette.BorderSubtle,
+                focusedTextColor = CodaPalette.TextPrimary,
+                unfocusedTextColor = CodaPalette.TextPrimary,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        if (!validationError.isNullOrBlank()) {
+            Text(
+                text = validationError.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = CodaPalette.Danger,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 40.dp)
+                    .clip(CircleShape)
+                    .background(colors.accent)
+                    .clickable {
+                        val trimmed = draft.trim()
+                        if (trimmed.isEmpty() || SsrfGuard.isSafeWebSocketUrl(trimmed)) {
+                            validationError = null
+                            onSaveBrokerUrl(trimmed)
+                        } else {
+                            validationError = "Enter a valid public wss:// URL"
+                        }
+                    }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Save Override",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = Color.Black,
+                )
+            }
+            if (brokerUrl.isNotBlank() || draft.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 40.dp)
+                        .clip(CircleShape)
+                        .background(CodaPalette.BgSurfaceElevated)
+                        .border(0.5.dp, CodaPalette.BorderSubtle, CircleShape)
+                        .clickable {
+                            draft = ""
+                            validationError = null
+                            onSaveBrokerUrl("")
+                        }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Reset",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = CodaPalette.TextPrimary,
+                    )
+                }
+            }
         }
     }
 }

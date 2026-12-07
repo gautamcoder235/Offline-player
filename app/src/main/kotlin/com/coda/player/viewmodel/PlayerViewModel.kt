@@ -13,10 +13,12 @@ import com.coda.player.core.library.PlaylistRepository
 import com.coda.player.core.model.AudioOutputDevice
 import com.coda.player.core.model.EqualizerPreset
 import com.coda.player.core.model.EqualizerState
+import com.coda.player.core.model.ListenTogetherUiState
 import com.coda.player.core.model.LyricsDocument
 import com.coda.player.core.model.OnlineTrackResult
 import com.coda.player.core.model.PlaybackUiState
 import com.coda.player.core.model.QueueUiState
+import com.coda.player.core.model.RepeatMode
 import com.coda.player.core.model.SmartPlaybackStatus
 import com.coda.player.core.model.Track
 import com.coda.player.core.model.VisualizerFrame
@@ -57,6 +59,7 @@ class PlayerViewModel(
     private val onlineSearchRepository: OnlineSearchRepository,
     private val lyricsRepository: LyricsRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val listenTogetherCoordinator: ListenTogetherCoordinator? = null,
 ) : ViewModel() {
 
     @Inject
@@ -67,6 +70,7 @@ class PlayerViewModel(
         libraryRepository: LibraryRepository,
         onlineSearchRepository: OnlineSearchRepository,
         lyricsRepository: LyricsRepository,
+        listenTogetherCoordinator: ListenTogetherCoordinator,
     ) : this(
         context = context,
         playbackController = playbackController,
@@ -75,6 +79,7 @@ class PlayerViewModel(
         onlineSearchRepository = onlineSearchRepository,
         lyricsRepository = lyricsRepository,
         ioDispatcher = Dispatchers.IO,
+        listenTogetherCoordinator = listenTogetherCoordinator,
     )
 
     val playbackState: StateFlow<PlaybackUiState> = playbackController.playbackState
@@ -84,6 +89,8 @@ class PlayerViewModel(
     val smartPlaybackStatus: StateFlow<SmartPlaybackStatus> = playbackController.smartPlaybackStatus
     val audioDevices: StateFlow<List<AudioOutputDevice>> = playbackController.audioDevices
     val equalizerState: StateFlow<EqualizerState> = playbackController.equalizerState
+    val listenTogetherState: StateFlow<ListenTogetherUiState> =
+        listenTogetherCoordinator?.uiState ?: MutableStateFlow(ListenTogetherUiState()).asStateFlow()
 
     val sleepTimerRemainingMs: StateFlow<Long?> = playbackController.sleepTimerController.state
         .map { state: SleepTimerState -> state.remainingSec?.let { it * 1000L } }
@@ -133,11 +140,14 @@ class PlayerViewModel(
     private var activeOnlineTrackId: String? = null
     private var isActiveOnlineUpgraded: Boolean = false
     private var onlineUpgradeJob: Job? = null
+    private var nextPreloadJob: Job? = null
+    private var preResolvingNextTrackId: String? = null
     private var lyricsLoadJob: Job? = null
     private var lastLyricsTrackId: String? = null
 
     init {
         observeCurrentTrackChanges()
+        observeNextOnlineTrackPreload()
     }
 
     private fun observeCurrentTrackChanges() {
@@ -161,6 +171,11 @@ class PlayerViewModel(
 
                     if (track.id != activeOnlineTrackId) {
                         clearOnlineUpgradeTracking()
+                        if (track.isOnline) {
+                            ensureOnlineTrackUpgraded(track)
+                        }
+                    } else if (track.isOnline && !isActiveOnlineUpgraded && onlineUpgradeJob?.isActive != true && !track.needsFullStreamUpgrade()) {
+                        isActiveOnlineUpgraded = true
                     }
 
                     if (track.id != lastLyricsTrackId) {
@@ -181,15 +196,64 @@ class PlayerViewModel(
         }
     }
 
-    fun play() = playbackController.play()
+    private fun observeNextOnlineTrackPreload() {
+        viewModelScope.launch {
+            queueState
+                .map { queue -> peekNextUpcomingTrack(queue) }
+                .distinctUntilChangedBy { track -> "${track?.id.orEmpty()}|${track?.streamUrl.orEmpty()}" }
+                .collectLatest { nextTrack ->
+                    if (nextTrack == null || !nextTrack.needsFullStreamUpgrade()) {
+                        if (nextTrack == null) {
+                            nextPreloadJob?.cancel()
+                            preResolvingNextTrackId = null
+                        }
+                        return@collectLatest
+                    }
+                    if (nextTrack.id == preResolvingNextTrackId && nextPreloadJob?.isActive == true) {
+                        return@collectLatest
+                    }
+                    nextPreloadJob?.cancel()
+                    preResolvingNextTrackId = nextTrack.id
+                    nextPreloadJob = viewModelScope.launch(ioDispatcher) {
+                        val candidate = nextTrack.toOnlineTrackCandidate()
+                        val resolvedUrl = onlineSearchRepository.checkCachedStreamUrl(candidate)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: onlineSearchRepository.resolveFullStreamUrl(candidate).getOrNull()
+                            ?: return@launch
+                        val updated = nextTrack.copy(streamUrl = resolvedUrl)
+                        playbackController.updateTrackMetadata(updated)
+                        if (playbackState.value.currentTrack?.id == nextTrack.id && !isActiveOnlineUpgraded) {
+                            applyResolvedStreamForTrack(nextTrack, resolvedUrl)
+                        }
+                    }
+                }
+        }
+    }
 
-    fun pause() = playbackController.pause()
+    fun play() {
+        playbackController.play()
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
+    }
 
-    fun togglePlayPause() = playbackController.togglePlayPause()
+    fun pause() {
+        playbackController.pause()
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
+    }
 
-    fun next() = playbackController.next()
+    fun togglePlayPause() {
+        playbackController.togglePlayPause()
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
+    }
 
-    fun previous() = playbackController.previous()
+    fun next() {
+        playbackController.next()
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
+    }
+
+    fun previous() {
+        playbackController.previous()
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
+    }
 
     fun playTrack(
         track: Track,
@@ -198,15 +262,18 @@ class PlayerViewModel(
     ) {
         clearOnlineUpgradeTracking()
         playbackController.playTrack(track, contextQueue, sourcePlaylistId)
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
 
     fun playQueueTrack(index: Int) {
         clearOnlineUpgradeTracking()
         playbackController.playQueueTrack(index)
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
     }
 
     fun seekTo(positionMs: Long) {
         playbackController.seekTo(positionMs)
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
         val currentTrack = playbackState.value.currentTrack
         if (positionMs > PREVIEW_UPGRADE_SEEK_THRESHOLD_MS &&
             currentTrack != null &&
@@ -229,7 +296,20 @@ class PlayerViewModel(
 
     fun cycleRepeat() = playbackController.cycleRepeat()
 
-    fun setPlaybackSpeed(speed: Float) = playbackController.setPlaybackSpeed(speed)
+    fun setPlaybackSpeed(speed: Float) {
+        playbackController.setPlaybackSpeed(speed)
+        listenTogetherCoordinator?.notifyHostPlaybackChanged()
+    }
+
+    fun hostListenTogetherRoom(pin: String = ""): String =
+        listenTogetherCoordinator?.hostRoom(pin) ?: ""
+
+    fun joinListenTogetherRoom(roomCode: String, pin: String = ""): Boolean =
+        listenTogetherCoordinator?.joinRoom(roomCode, pin) ?: false
+
+    fun leaveListenTogetherRoom() {
+        listenTogetherCoordinator?.leaveRoom()
+    }
 
     fun restoreLastTrackIfNeeded(tracks: List<Track>) =
         playbackController.restoreLastTrackIfNeeded(tracks)
@@ -344,17 +424,32 @@ class PlayerViewModel(
         }
     }
 
+    private fun ensureOnlineTrackUpgraded(track: Track) {
+        if (!track.isOnline) return
+        val candidate = track.toOnlineTrackCandidate()
+        activeOnlineTrack = candidate
+        activeOnlineTrackId = track.id
+
+        if (!track.needsFullStreamUpgrade()) {
+            isActiveOnlineUpgraded = true
+            return
+        }
+
+        val cachedUrl = onlineSearchRepository.checkCachedStreamUrl(candidate)
+        if (!cachedUrl.isNullOrBlank()) {
+            onlineUpgradeJob?.cancel()
+            onlineUpgradeJob = viewModelScope.launch(ioDispatcher) {
+                applyResolvedStreamForTrack(track, cachedUrl)
+            }
+            return
+        }
+
+        launchBackgroundFullStreamUpgrade(candidate, track.id)
+    }
+
     private fun triggerOnlineUpgradeForCurrentTrack(currentTrack: Track) {
         if (onlineUpgradeJob?.isActive == true || isActiveOnlineUpgraded) return
-        val candidate = activeOnlineTrack ?: OnlineTrackResult(
-            id = currentTrack.id.removePrefix("online_"),
-            trackName = currentTrack.title,
-            artistName = currentTrack.artist,
-            albumName = currentTrack.album,
-            previewUrl = currentTrack.previewUrl,
-            artworkUrl = currentTrack.coverArt,
-            durationMs = (currentTrack.durationSec * 1000.0).roundToLong(),
-        )
+        val candidate = activeOnlineTrack ?: currentTrack.toOnlineTrackCandidate()
         activeOnlineTrack = candidate
         activeOnlineTrackId = currentTrack.id
         launchBackgroundFullStreamUpgrade(candidate, currentTrack.id)
@@ -368,12 +463,21 @@ class PlayerViewModel(
         onlineUpgradeJob = viewModelScope.launch(ioDispatcher) {
             val resolvedUrl = onlineSearchRepository.resolveFullStreamUrl(onlineTrack).getOrNull()
                 ?: return@launch
-            if (playbackState.value.currentTrack?.id == expectedTrackId && !isActiveOnlineUpgraded) {
-                val upgraded = playbackController.upgradeActiveStream(resolvedUrl)
-                if (upgraded) {
-                    isActiveOnlineUpgraded = true
-                }
+            val current = playbackState.value.currentTrack
+            if (current?.id == expectedTrackId && !isActiveOnlineUpgraded) {
+                applyResolvedStreamForTrack(current, resolvedUrl)
             }
+        }
+    }
+
+    private suspend fun applyResolvedStreamForTrack(track: Track, resolvedUrl: String) {
+        val upgraded = if (track.streamUrl.isNotBlank()) {
+            playbackController.upgradeActiveStream(resolvedUrl)
+        } else {
+            playbackController.startResolvedOnlineStreamIfCurrent(track.id, resolvedUrl)
+        }
+        if (upgraded) {
+            isActiveOnlineUpgraded = true
         }
     }
 
@@ -383,6 +487,25 @@ class PlayerViewModel(
         activeOnlineTrack = null
         activeOnlineTrackId = null
         isActiveOnlineUpgraded = false
+    }
+
+    private fun Track.needsFullStreamUpgrade(): Boolean =
+        isOnline && (streamUrl.isBlank() || streamUrl == previewUrl)
+
+    private fun Track.toOnlineTrackCandidate(): OnlineTrackResult {
+        val existing = activeOnlineTrack
+        if (existing != null && ("online_${existing.id}" == id || existing.id == id)) {
+            return existing
+        }
+        return OnlineTrackResult(
+            id = id.removePrefix("online_"),
+            trackName = title,
+            artistName = artist,
+            albumName = album,
+            previewUrl = previewUrl,
+            artworkUrl = coverArt,
+            durationMs = (durationSec * 1000.0).roundToLong(),
+        )
     }
 
     fun loadLyrics(track: Track, forceReload: Boolean = false) {
@@ -471,6 +594,21 @@ class PlayerViewModel(
     companion object {
         const val PREVIEW_UPGRADE_SEEK_THRESHOLD_MS = 28_000L
         const val ONLINE_SEARCH_PLAYLIST_ID = "online_search"
+
+        internal fun peekNextUpcomingTrack(queue: QueueUiState): Track? {
+            if (queue.repeatMode == RepeatMode.ONE) return null
+            queue.userQueue.firstOrNull()?.let { return it }
+            val ctx = queue.contextQueue
+            if (ctx.isEmpty()) return null
+            val curId = queue.currentTrack?.id
+            val curIdx = if (curId != null) ctx.indexOfFirst { it.id == curId } else -1
+            val nextIdx = curIdx + 1
+            return when {
+                nextIdx in ctx.indices -> ctx[nextIdx]
+                queue.repeatMode == RepeatMode.ALL -> ctx.firstOrNull()
+                else -> null
+            }
+        }
 
         fun OnlineTrackResult.toDomainTrack(streamUrlOverride: String? = null): Track {
             val resolvedStream = streamUrlOverride?.takeIf { it.isNotBlank() }

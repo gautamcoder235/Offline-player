@@ -37,8 +37,8 @@ android {
         applicationId = "com.coda.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.17"
+        versionCode = 5
+        versionName = "0.1.18"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -95,6 +95,9 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            all {
+                it.maxHeapSize = "1536m"
+            }
         }
     }
 
@@ -138,6 +141,7 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.okhttp)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
     implementation(libs.androidx.media3.session)

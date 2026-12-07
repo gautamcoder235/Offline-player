@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Share
@@ -103,6 +104,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.coda.player.core.audio.timer.SleepTimerController
+import com.coda.player.core.model.ListenTogetherUiState
 import com.coda.player.core.model.LyricsDocument
 import com.coda.player.core.model.PlaybackUiState
 import com.coda.player.core.model.QueueUiState
@@ -141,10 +143,12 @@ fun TheaterView(
     val artworkPalette by viewModel.artworkPalette.collectAsStateWithLifecycle()
     val sleepPreset by viewModel.sleepTimerPreset.collectAsStateWithLifecycle()
     val sleepRemainingMs by viewModel.sleepTimerRemainingMs.collectAsStateWithLifecycle()
+    val listenTogetherState by viewModel.listenTogetherState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var showEqualizerSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showListenTogetherSheet by remember { mutableStateOf(false) }
 
     val currentTrack = playbackState.currentTrack
     val isLiked = currentTrack != null && currentTrack.id in likedIds
@@ -178,6 +182,8 @@ fun TheaterView(
         onSelectSleepTimer = { viewModel.setSleepTimer(it) },
         onOpenEqualizer = { showEqualizerSheet = true },
         onOpenQueue = { showQueueSheet = true },
+        listenTogetherState = listenTogetherState,
+        onOpenListenTogether = { showListenTogetherSheet = true },
         modifier = modifier,
     )
 
@@ -190,6 +196,12 @@ fun TheaterView(
     QueueDrawer(
         isOpen = showQueueSheet,
         onDismiss = { showQueueSheet = false },
+        viewModel = viewModel,
+    )
+
+    ListenTogetherModalSheet(
+        isOpen = showListenTogetherSheet,
+        onDismiss = { showListenTogetherSheet = false },
         viewModel = viewModel,
     )
 }
@@ -226,6 +238,8 @@ fun TheaterViewContent(
     onSelectSleepTimer: (Int?) -> Unit = {},
     onOpenEqualizer: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
+    listenTogetherState: ListenTogetherUiState = ListenTogetherUiState(),
+    onOpenListenTogether: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalCodaColors.current
@@ -417,19 +431,39 @@ fun TheaterViewContent(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        if (listenTogetherState.isActive) {
+                            Spacer(Modifier.height(4.dp))
+                            ListenTogetherStatusPill(
+                                state = listenTogetherState,
+                                onClick = onOpenListenTogether,
+                            )
+                        }
                     }
 
-                    IconButton(
-                        onClick = { showActionsSheet = true },
-                        enabled = currentTrack != null,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Track actions",
-                            tint = if (currentTrack != null) CodaMinimalTextPrimary else CodaMinimalTextMuted,
-                            modifier = Modifier.size(22.dp),
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onOpenListenTogether,
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Podcasts,
+                                contentDescription = "Listen Together",
+                                tint = if (listenTogetherState.isActive) colors.accent else CodaMinimalTextSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { showActionsSheet = true },
+                            enabled = currentTrack != null,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Track actions",
+                                tint = if (currentTrack != null) CodaMinimalTextPrimary else CodaMinimalTextMuted,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -700,6 +734,15 @@ fun TheaterViewContent(
 
                 Spacer(Modifier.height(4.dp))
 
+                TheaterActionSheetRow(
+                    icon = Icons.Rounded.Podcasts,
+                    label = "Listen Together",
+                    trailing = if (listenTogetherState.isActive) formatListenTogetherPillLabel(listenTogetherState) else "Off",
+                    onClick = {
+                        showActionsSheet = false
+                        onOpenListenTogether()
+                    },
+                )
                 TheaterActionSheetRow(
                     icon = Icons.Rounded.Share,
                     label = "Share Track",

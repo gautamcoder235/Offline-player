@@ -9,6 +9,8 @@ import com.coda.player.core.online.NewPipeYouTubeStreamSource
 import com.coda.player.core.online.OkHttpNewPipeDownloader
 import com.coda.player.core.online.WorkManagerDownloadScheduler
 import com.coda.player.core.online.YouTubeStreamSource
+import com.coda.player.core.online.listentogether.ListenTogetherTransport
+import com.coda.player.core.online.listentogether.MqttWebSocketTransport
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -44,6 +46,10 @@ abstract class OnlineModule {
     @Binds
     @Singleton
     abstract fun bindDownloadWorkScheduler(impl: WorkManagerDownloadScheduler): DownloadWorkScheduler
+
+    @Binds
+    @Singleton
+    abstract fun bindListenTogetherTransport(impl: MqttWebSocketTransport): ListenTogetherTransport
 
     companion object {
         @Provides

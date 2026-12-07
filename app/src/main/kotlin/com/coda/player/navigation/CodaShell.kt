@@ -109,6 +109,8 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.coda.player.core.model.Playlist
 import com.coda.player.core.model.Track
 import com.coda.player.core.ui.components.CodaPremiumIcons
@@ -130,6 +132,7 @@ import com.coda.player.ui.library.TopTracksScreen
 import com.coda.player.ui.online.DownloaderScreen
 import com.coda.player.ui.online.OnlineSearchScreen
 import com.coda.player.ui.player.EqualizerModal
+import com.coda.player.ui.player.ListenTogetherModalSheet
 import com.coda.player.ui.player.LyricsScreen
 import com.coda.player.ui.player.PlayerBar
 import com.coda.player.ui.player.QueueDrawer
@@ -178,7 +181,14 @@ fun CodaShell(
     val pendingIntentSender by libraryViewModel.pendingIntentSender.collectAsStateWithLifecycle()
     val locateTrackFlashId by libraryViewModel.locateTrackFlashId.collectAsStateWithLifecycle()
 
-    val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
+    val hasActiveTrackFlow = remember(playerViewModel) {
+        playerViewModel.playbackState
+            .map { it.currentTrack != null }
+            .distinctUntilChanged()
+    }
+    val hasActiveTrack by hasActiveTrackFlow.collectAsStateWithLifecycle(
+        initialValue = playerViewModel.playbackState.value.currentTrack != null,
+    )
 
     var activeMainTab by rememberSaveable { mutableStateOf(CodaMainTab.LIBRARY) }
     var librarySubTab by rememberSaveable { mutableStateOf(LibrarySubTab.ALL) }
@@ -190,6 +200,7 @@ fun CodaShell(
     var isLyricsOpen by rememberSaveable { mutableStateOf(false) }
     var isEqualizerOpen by rememberSaveable { mutableStateOf(false) }
     var isQueueOpen by rememberSaveable { mutableStateOf(false) }
+    var isListenTogetherOpen by rememberSaveable { mutableStateOf(false) }
     var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
 
     val saveableStateHolder = rememberSaveableStateHolder()
@@ -203,7 +214,7 @@ fun CodaShell(
     }
 
     LaunchedEffect(tracks) {
-        if (tracks.isNotEmpty() && playbackState.currentTrack == null) {
+        if (tracks.isNotEmpty() && playerViewModel.playbackState.value.currentTrack == null) {
             playerViewModel.restoreLastTrackIfNeeded(tracks)
         }
     }
@@ -360,7 +371,43 @@ fun CodaShell(
         }
     }
 
-    val hasActiveTrack = playbackState.currentTrack != null
+    val selectLibrarySubTab = remember {
+        { sub: LibrarySubTab ->
+            activePlaylistId = null
+            librarySubTab = sub
+        }
+    }
+    val selectPlaylist = remember { { plId: String? -> activePlaylistId = plId } }
+    val openAlbum = remember {
+        { albumKey: String ->
+            pendingAlbumKey = albumKey
+            activePlaylistId = null
+            librarySubTab = LibrarySubTab.ALBUMS
+        }
+    }
+    val openArtist = remember {
+        { artistKey: String ->
+            pendingArtistKey = artistKey
+            activePlaylistId = null
+            librarySubTab = LibrarySubTab.ARTISTS
+        }
+    }
+    val consumeAlbumNav = remember { { pendingAlbumKey = null } }
+    val consumeArtistNav = remember { { pendingArtistKey = null } }
+    val openSearchTab = remember { { activeMainTab = CodaMainTab.SEARCH } }
+    val openDiscoverRadio = remember(onlineAndSettingsViewModel) {
+        {
+            activeMainTab = CodaMainTab.SEARCH
+            onlineAndSettingsViewModel.shuffleForYouDiscovery()
+        }
+    }
+    val openCreatePlaylist = remember { { showCreatePlaylistDialog = true } }
+    val openTheater = remember { { isTheaterOpen = true } }
+    val toggleQueue = remember { { isQueueOpen = !isQueueOpen } }
+    val openEqualizer = remember { { isEqualizerOpen = true } }
+    val openLyrics = remember { { isLyricsOpen = true } }
+    val openListenTogether = remember { { isListenTogetherOpen = true } }
+
     val codaColors = LocalCodaColors.current
 
     CompositionLocalProvider(LocalShellHandlesToastsAndConsent provides true) {
@@ -419,23 +466,27 @@ fun CodaShell(
                             true
                         }
                         Key.DirectionLeft -> {
-                            playerViewModel.seekTo((playbackState.positionMs - 5_000L).coerceAtLeast(0L))
+                            val snap = playerViewModel.playbackState.value
+                            playerViewModel.seekTo((snap.positionMs - 5_000L).coerceAtLeast(0L))
                             true
                         }
                         Key.DirectionRight -> {
-                            val maxDur = playbackState.durationMs.coerceAtLeast(0L)
-                            val target = (playbackState.positionMs + 5_000L).let {
+                            val snap = playerViewModel.playbackState.value
+                            val maxDur = snap.durationMs.coerceAtLeast(0L)
+                            val target = (snap.positionMs + 5_000L).let {
                                 if (maxDur > 0L) it.coerceAtMost(maxDur) else it
                             }
                             playerViewModel.seekTo(target)
                             true
                         }
                         Key.DirectionUp -> {
-                            playerViewModel.setVolume((playbackState.volume + 0.05f).coerceIn(0f, 1f))
+                            val snap = playerViewModel.playbackState.value
+                            playerViewModel.setVolume((snap.volume + 0.05f).coerceIn(0f, 1f))
                             true
                         }
                         Key.DirectionDown -> {
-                            playerViewModel.setVolume((playbackState.volume - 0.05f).coerceIn(0f, 1f))
+                            val snap = playerViewModel.playbackState.value
+                            playerViewModel.setVolume((snap.volume - 0.05f).coerceIn(0f, 1f))
                             true
                         }
                         Key.M -> {
@@ -492,11 +543,12 @@ fun CodaShell(
                                 ) {
                                     PlayerBar(
                                         viewModel = playerViewModel,
-                                        onOpenTheater = { isTheaterOpen = true },
+                                        onOpenTheater = openTheater,
                                         onLocateTrack = locateTrack,
-                                        onToggleQueue = { isQueueOpen = !isQueueOpen },
-                                        onOpenEqualizer = { isEqualizerOpen = true },
-                                        onOpenLyrics = { isLyricsOpen = true },
+                                        onToggleQueue = toggleQueue,
+                                        onOpenEqualizer = openEqualizer,
+                                        onOpenLyrics = openLyrics,
+                                        onOpenListenTogether = openListenTogether,
                                         isQueueOpen = isQueueOpen,
                                         isLyricsOpen = isLyricsOpen,
                                     )
@@ -523,31 +575,18 @@ fun CodaShell(
                                 libraryViewModel = libraryViewModel,
                                 playerViewModel = playerViewModel,
                                 onlineAndSettingsViewModel = onlineAndSettingsViewModel,
-                                onSelectLibrarySubTab = { sub ->
-                                    activePlaylistId = null
-                                    librarySubTab = sub
-                                },
-                                onSelectPlaylist = { plId -> activePlaylistId = plId },
+                                onSelectLibrarySubTab = selectLibrarySubTab,
+                                onSelectPlaylist = selectPlaylist,
                                 onOpenPlaylist = openPlaylistDetail,
-                                onOpenAlbum = { albumKey ->
-                                    pendingAlbumKey = albumKey
-                                    activePlaylistId = null
-                                    librarySubTab = LibrarySubTab.ALBUMS
-                                },
-                                onOpenArtist = { artistKey ->
-                                    pendingArtistKey = artistKey
-                                    activePlaylistId = null
-                                    librarySubTab = LibrarySubTab.ARTISTS
-                                },
-                                onAlbumNavConsumed = { pendingAlbumKey = null },
-                                onArtistNavConsumed = { pendingArtistKey = null },
-                                onOpenSearchTab = { activeMainTab = CodaMainTab.SEARCH },
-                                onOpenDiscoverRadio = {
-                                    activeMainTab = CodaMainTab.SEARCH
-                                    onlineAndSettingsViewModel.shuffleForYouDiscovery()
-                                },
+                                onOpenAlbum = openAlbum,
+                                onOpenArtist = openArtist,
+                                onAlbumNavConsumed = consumeAlbumNav,
+                                onArtistNavConsumed = consumeArtistNav,
+                                onOpenSearchTab = openSearchTab,
+                                onOpenDiscoverRadio = openDiscoverRadio,
                                 onRescanLibrary = triggerLibraryScan,
-                                onOpenCreatePlaylist = { showCreatePlaylistDialog = true },
+                                onOpenCreatePlaylist = openCreatePlaylist,
+                                onOpenListenTogether = openListenTogether,
                             )
                         }
                     }
@@ -575,11 +614,12 @@ fun CodaShell(
                                 ) {
                                     PlayerBar(
                                         viewModel = playerViewModel,
-                                        onOpenTheater = { isTheaterOpen = true },
+                                        onOpenTheater = openTheater,
                                         onLocateTrack = locateTrack,
-                                        onToggleQueue = { isQueueOpen = !isQueueOpen },
-                                        onOpenEqualizer = { isEqualizerOpen = true },
-                                        onOpenLyrics = { isLyricsOpen = true },
+                                        onToggleQueue = toggleQueue,
+                                        onOpenEqualizer = openEqualizer,
+                                        onOpenLyrics = openLyrics,
+                                        onOpenListenTogether = openListenTogether,
                                         isQueueOpen = isQueueOpen,
                                         isLyricsOpen = isLyricsOpen,
                                     )
@@ -617,31 +657,18 @@ fun CodaShell(
                             libraryViewModel = libraryViewModel,
                             playerViewModel = playerViewModel,
                             onlineAndSettingsViewModel = onlineAndSettingsViewModel,
-                            onSelectLibrarySubTab = { sub ->
-                                activePlaylistId = null
-                                librarySubTab = sub
-                            },
-                            onSelectPlaylist = { plId -> activePlaylistId = plId },
+                            onSelectLibrarySubTab = selectLibrarySubTab,
+                            onSelectPlaylist = selectPlaylist,
                             onOpenPlaylist = openPlaylistDetail,
-                            onOpenAlbum = { albumKey ->
-                                pendingAlbumKey = albumKey
-                                activePlaylistId = null
-                                librarySubTab = LibrarySubTab.ALBUMS
-                            },
-                            onOpenArtist = { artistKey ->
-                                pendingArtistKey = artistKey
-                                activePlaylistId = null
-                                librarySubTab = LibrarySubTab.ARTISTS
-                            },
-                            onAlbumNavConsumed = { pendingAlbumKey = null },
-                            onArtistNavConsumed = { pendingArtistKey = null },
-                            onOpenSearchTab = { activeMainTab = CodaMainTab.SEARCH },
-                            onOpenDiscoverRadio = {
-                                activeMainTab = CodaMainTab.SEARCH
-                                onlineAndSettingsViewModel.shuffleForYouDiscovery()
-                            },
+                            onOpenAlbum = openAlbum,
+                            onOpenArtist = openArtist,
+                            onAlbumNavConsumed = consumeAlbumNav,
+                            onArtistNavConsumed = consumeArtistNav,
+                            onOpenSearchTab = openSearchTab,
+                            onOpenDiscoverRadio = openDiscoverRadio,
                             onRescanLibrary = triggerLibraryScan,
-                            onOpenCreatePlaylist = { showCreatePlaylistDialog = true },
+                            onOpenCreatePlaylist = openCreatePlaylist,
+                            onOpenListenTogether = openListenTogether,
                         )
                     }
                 }
@@ -733,6 +760,13 @@ fun CodaShell(
                 viewModel = playerViewModel,
             )
 
+            // Listen Together Session Bottom Sheet
+            ListenTogetherModalSheet(
+                isOpen = isListenTogetherOpen,
+                onDismiss = { isListenTogetherOpen = false },
+                viewModel = playerViewModel,
+            )
+
             // New Playlist Dialog (triggered from Library top-bar + icon on Playlists pill)
             if (showCreatePlaylistDialog) {
                 CreateEditPlaylistDialog(
@@ -785,6 +819,7 @@ private fun CodaMainTabContent(
     onOpenDiscoverRadio: () -> Unit,
     onRescanLibrary: () -> Unit,
     onOpenCreatePlaylist: () -> Unit,
+    onOpenListenTogether: () -> Unit,
 ) {
     AnimatedContent(
         targetState = activeMainTab,
@@ -824,6 +859,7 @@ private fun CodaMainTabContent(
                     OnlineSearchScreen(
                         onlineViewModel = onlineAndSettingsViewModel,
                         playerViewModel = playerViewModel,
+                        onOpenListenTogether = onOpenListenTogether,
                     )
                 }
 

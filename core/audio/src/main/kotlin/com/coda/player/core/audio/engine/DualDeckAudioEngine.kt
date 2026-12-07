@@ -317,6 +317,9 @@ open class DualDeckAudioEngine(
 
     fun hasLoadedMedia(): Boolean = activeDeck().currentUri != null
 
+    fun hasLoadedMediaForTrack(trackKey: String): Boolean =
+        hasLoadedMedia() && currentTrackKey == trackKey
+
     fun setCrossfadeSeconds(seconds: Float) {
         val snapped = (kotlin.math.round(seconds * 2f) / 2f).coerceIn(0f, MAX_CROSSFADE_SEC)
         crossfadeSeconds = snapped
@@ -536,6 +539,8 @@ open class DualDeckAudioEngine(
 
         if (wasPlaying && currentDeck.isPlaying) {
             _activeDeckId.value = targetId
+            preloadedTrackKey = null
+            crossfadeTriggeredForTrackKey = null
             targetDeck.play()
             runEqualPowerCrossfade(
                 opId = opId,
@@ -551,6 +556,8 @@ open class DualDeckAudioEngine(
             targetDeck.pipeline.replayGainProcessor.setDeckGain(1f, 0L)
             currentDeck.pipeline.replayGainProcessor.setDeckGain(0f, 0L)
             _activeDeckId.value = targetId
+            preloadedTrackKey = null
+            crossfadeTriggeredForTrackKey = null
             currentDeck.pause()
         }
         updateSnapshot()

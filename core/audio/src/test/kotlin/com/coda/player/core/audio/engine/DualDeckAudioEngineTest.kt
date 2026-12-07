@@ -255,4 +255,42 @@ class DualDeckAudioEngineTest {
 
         engine.release()
     }
+
+    @Test
+    fun `upgradeActiveStream resets preload window so upgraded full track still preloads next track`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val decks = mutableMapOf<DeckId, FakeDeckPlayer>()
+        val engine = DualDeckAudioEngine(
+            deckFactory = { id, pipeline ->
+                FakeDeckPlayer(pipeline).also { decks[id] = it }
+            },
+            mainDispatcher = dispatcher,
+        )
+
+        var preloadCount = 0
+        engine.onPreloadNextNeeded = { preloadCount++ }
+        engine.setCrossfadeSeconds(0f)
+
+        // Start 30s preview and enter its 15s preload window
+        engine.loadAndPlay("online1", "https://preview.example/30s.m4a", replayGainDb = 0.0)
+        decks[DeckId.A]!!.durationMs = 30_000L
+        decks[DeckId.A]!!.currentPositionMs = 16_000L
+        advanceTimeBy(150L)
+        runCurrent()
+        assertThat(preloadCount).isEqualTo(1)
+
+        // Upgrade to full 210s stream on Deck B
+        decks[DeckId.B]!!.durationMs = 210_000L
+        val upgraded = engine.upgradeActiveStream("https://full.example/stream.m4a")
+        assertThat(upgraded).isTrue()
+        assertThat(engine.activeDeckId.value).isEqualTo(DeckId.B)
+
+        // Reaching final 15s of the full stream must trigger preload again
+        decks[DeckId.B]!!.currentPositionMs = 198_000L
+        advanceTimeBy(150L)
+        runCurrent()
+        assertThat(preloadCount).isEqualTo(2)
+
+        engine.release()
+    }
 }

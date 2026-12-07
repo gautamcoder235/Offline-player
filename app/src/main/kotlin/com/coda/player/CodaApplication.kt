@@ -1,13 +1,20 @@
 package com.coda.player
 
 import android.app.Application
+import android.content.Context
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.media3.common.util.UnstableApi
 import androidx.work.Configuration
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.size.Precision
 import com.coda.player.core.audio.PlaybackController
 import com.coda.player.core.library.LibraryRepository
 import com.coda.player.widget.CodaWidgetUpdater
 import dagger.hilt.android.HiltAndroidApp
+import okhttp3.OkHttpClient
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +27,7 @@ import javax.inject.Inject
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @HiltAndroidApp
-class CodaApplication : Application(), Configuration.Provider {
+class CodaApplication : Application(), Configuration.Provider, SingletonImageLoader.Factory {
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
@@ -34,12 +41,33 @@ class CodaApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var libraryRepository: LibraryRepository
 
+    @Inject
+    lateinit var okHttpClient: OkHttpClient
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
             .build()
+
+    override fun newImageLoader(context: Context): ImageLoader {
+        return ImageLoader.Builder(context)
+            .components {
+                if (::okHttpClient.isInitialized) {
+                    add(OkHttpNetworkFetcherFactory(callFactory = { okHttpClient }))
+                } else {
+                    add(OkHttpNetworkFetcherFactory())
+                }
+            }
+            .memoryCache {
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.25)
+                    .build()
+            }
+            .precision(Precision.INEXACT)
+            .build()
+    }
 
     override fun onCreate() {
         super.onCreate()

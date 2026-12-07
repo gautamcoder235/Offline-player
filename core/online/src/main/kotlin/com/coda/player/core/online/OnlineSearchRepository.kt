@@ -2,6 +2,7 @@ package com.coda.player.core.online
 
 import com.coda.player.core.model.OnlineTrackResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -282,6 +283,8 @@ class OnlineSearchRepository @Inject constructor(
     )
 
     private val streamCacheLock = Any()
+    private val inFlightLock = Any()
+    private val inFlightStreams = HashMap<String, CompletableDeferred<ResolvedAudioStream>>()
     private val streamCache = object : LinkedHashMap<String, CachedStreamEntry>(
         MAX_CACHE_ENTRIES + 1,
         0.75f,
@@ -425,6 +428,30 @@ class OnlineSearchRepository @Inject constructor(
             }
         }
 
+        val inFlightKey = "$key|$preferM4a"
+        var isOwner = false
+        val deferred = synchronized(inFlightLock) {
+            val existing = inFlightStreams[inFlightKey]
+            if (existing != null && !existing.isCompleted) {
+                existing
+            } else {
+                isOwner = true
+                CompletableDeferred<ResolvedAudioStream>().also {
+                    inFlightStreams[inFlightKey] = it
+                }
+            }
+        }
+
+        if (!isOwner) {
+            return@withContext try {
+                Result.success(deferred.await())
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+        }
+
         try {
             val searchQuery = if (artist.isNotBlank()) {
                 "${artist.trim()} - ${title.trim()} audio"
@@ -433,20 +460,29 @@ class OnlineSearchRepository @Inject constructor(
             }
             val resolved = streamSource.resolveBestAudioStream(searchQuery, preferM4a = preferM4a)
             if (!SsrfGuard.isSafeRemoteUrl(resolved.url)) {
-                return@withContext Result.failure(
-                    SecurityException("Resolved stream URL failed SSRF guard: ${resolved.url}"),
-                )
+                val err = SecurityException("Resolved stream URL failed SSRF guard: ${resolved.url}")
+                deferred.completeExceptionally(err)
+                return@withContext Result.failure(err)
             }
 
-            val expiresAt = computeExpiryMs(resolved.url, now)
+            val expiresAt = computeExpiryMs(resolved.url, timeProviderMs())
             synchronized(streamCacheLock) {
                 streamCache[key] = CachedStreamEntry(resolved, expiresAt)
             }
+            deferred.complete(resolved)
             Result.success(resolved)
         } catch (ce: CancellationException) {
+            deferred.cancel(ce)
             throw ce
         } catch (t: Throwable) {
+            deferred.completeExceptionally(t)
             Result.failure(t)
+        } finally {
+            synchronized(inFlightLock) {
+                if (inFlightStreams[inFlightKey] === deferred) {
+                    inFlightStreams.remove(inFlightKey)
+                }
+            }
         }
     }
 
@@ -620,6 +656,18 @@ class OnlineSearchRepository @Inject constructor(
         fun upgradeItunesArtworkUrl(url: String): String {
             return if (ARTWORK_SIZE_REGEX.containsMatchIn(url)) {
                 url.replace(ARTWORK_SIZE_REGEX, "600x600bb")
+            } else {
+                url
+            }
+        }
+
+        /**
+         * Returns a lightweight thumbnail artwork URL (`200x200bb`) for list rows when using iTunes CDN.
+         */
+        fun listThumbnailArtworkUrl(url: String?): String? {
+            if (url.isNullOrBlank()) return null
+            return if (ARTWORK_SIZE_REGEX.containsMatchIn(url)) {
+                url.replace(ARTWORK_SIZE_REGEX, "200x200bb")
             } else {
                 url
             }

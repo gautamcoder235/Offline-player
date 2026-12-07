@@ -25,6 +25,17 @@ object SsrfGuard {
     }
 
     /**
+     * Returns true iff [url] is a valid TLS WebSocket (`wss://`) URL targeting a public host/IP.
+     */
+    fun isSafeWebSocketUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("wss://", ignoreCase = true)) return false
+        val asHttps = "https://" + trimmed.substring(6)
+        val parsed = asHttps.toHttpUrlOrNull() ?: return false
+        return isSafeRemoteHost(parsed.host)
+    }
+
+    /**
      * Validates [url] and returns the trimmed URL if safe, or throws [SecurityException].
      */
     fun requireSafeRemoteUrl(url: String): String {
