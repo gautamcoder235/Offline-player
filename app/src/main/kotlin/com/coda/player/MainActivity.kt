@@ -12,6 +12,7 @@ import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
+import com.coda.player.core.online.listentogether.ListenTogetherCrypto
 import com.coda.player.core.ui.theme.CodaTheme
 import com.coda.player.navigation.CodaShell
 import com.coda.player.navigation.IntentAudioExtractor
@@ -75,7 +76,7 @@ class MainActivity : ComponentActivity() {
         val uri = intent?.data
         if (intent?.action == Intent.ACTION_VIEW &&
             uri != null &&
-            uri.scheme.equals("coda", ignoreCase = true)
+            ListenTogetherCrypto.parseDeepLink(uri.toString()) != null
         ) {
             playerViewModel.handleListenTogetherDeepLink(uri.toString())
             return

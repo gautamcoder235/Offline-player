@@ -304,6 +304,18 @@ class ListenTogetherCoreTest {
 
         assertThat(ListenTogetherCrypto.parseDeepLink("coda://join?code=AB12CD34&pin=99"))
             .isEqualTo(ListenTogetherCrypto.DeepLinkInvite("CODA-AB12-CD34", "99"))
+
+        val shareHttps = ListenTogetherCrypto.buildShareUrl("CODA-AB12-CD34")
+        assertThat(shareHttps).isEqualTo("https://gautamcoder235.github.io/Offline-player/join?code=CODA-AB12-CD34")
+        assertThat(ListenTogetherCrypto.parseDeepLink(shareHttps))
+            .isEqualTo(ListenTogetherCrypto.DeepLinkInvite("CODA-AB12-CD34", ""))
+
+        val shareHttpsPin = ListenTogetherCrypto.buildShareUrl("CODA-AB12-CD34", pin = "7890", includePin = true)
+        assertThat(shareHttpsPin)
+            .isEqualTo("https://gautamcoder235.github.io/Offline-player/join?code=CODA-AB12-CD34&pin=7890")
+        assertThat(ListenTogetherCrypto.parseDeepLink(shareHttpsPin))
+            .isEqualTo(ListenTogetherCrypto.DeepLinkInvite("CODA-AB12-CD34", "7890"))
+
         assertThat(ListenTogetherCrypto.parseDeepLink("https://evil.example/join/CODA-AB12-CD34")).isNull()
     }
 

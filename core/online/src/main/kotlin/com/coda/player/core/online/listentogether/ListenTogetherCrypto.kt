@@ -82,7 +82,23 @@ object ListenTogetherCrypto {
     }
 
     /**
-     * Parses `coda://join/CODA-XXXX-XXXX`, `coda://join?code=...&pin=...`, or a raw room code.
+     * Builds a clickable `https://` invite URL (WhatsApp/SMS/Telegram auto-linked) that opens
+     * CODA directly via Android App/Intent links or falls back to GitHub Pages join redirect.
+     */
+    fun buildShareUrl(roomCode: String, pin: String = "", includePin: Boolean = false): String {
+        val normalized = normalizeRoomCode(roomCode)
+        val cleanPin = pin.trim()
+        return if (includePin && cleanPin.isNotEmpty()) {
+            val encodedPin = java.net.URLEncoder.encode(cleanPin, StandardCharsets.UTF_8.name())
+            "https://gautamcoder235.github.io/Offline-player/join?code=$normalized&pin=$encodedPin"
+        } else {
+            "https://gautamcoder235.github.io/Offline-player/join?code=$normalized"
+        }
+    }
+
+    /**
+     * Parses `coda://join/CODA-XXXX-XXXX`, clickable `https://gautamcoder235.github.io/Offline-player/join?code=...`,
+     * or a raw room code.
      */
     fun parseDeepLink(raw: String?): DeepLinkInvite? {
         if (raw.isNullOrBlank()) return null
@@ -92,9 +108,13 @@ object ListenTogetherCrypto {
         }
         return runCatching {
             val uri = java.net.URI(trimmed)
-            if (!uri.scheme.equals("coda", ignoreCase = true) ||
-                !uri.host.equals("join", ignoreCase = true)
-            ) {
+            val isCustomScheme = uri.scheme.equals("coda", ignoreCase = true) &&
+                uri.host.equals("join", ignoreCase = true)
+            val isHttpsInvite = (uri.scheme.equals("https", ignoreCase = true) ||
+                uri.scheme.equals("http", ignoreCase = true)) &&
+                uri.host.equals("gautamcoder235.github.io", ignoreCase = true) &&
+                uri.path?.trim('/')?.startsWith("Offline-player/join", ignoreCase = true) == true
+            if (!isCustomScheme && !isHttpsInvite) {
                 return null
             }
             val queryParams = (uri.rawQuery ?: "")
@@ -109,7 +129,13 @@ object ListenTogetherCrypto {
                     }
                 }
                 .toMap()
-            val rawPathCode = uri.path?.trim('/')?.substringBefore('/')?.trim().orEmpty()
+            val cleanPath = uri.path?.trim('/').orEmpty()
+            val pathSuffix = if (isHttpsInvite) {
+                cleanPath.substringAfter("Offline-player/join", "").trim('/')
+            } else {
+                cleanPath
+            }
+            val rawPathCode = pathSuffix.substringBefore('/').trim()
             val candidateCode = rawPathCode.ifEmpty { queryParams["code"].orEmpty() }
             val normalized = normalizeRoomCode(candidateCode)
             if (!isValidRoomCode(normalized)) return null

@@ -9,14 +9,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,19 +23,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Podcasts
-import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.BottomSheetDefaults
@@ -83,12 +70,14 @@ import com.coda.player.core.model.ListenTogetherUiState
 import com.coda.player.core.online.listentogether.ListenTogetherCrypto
 import com.coda.player.core.ui.theme.CodaPalette
 import com.coda.player.core.ui.theme.LocalCodaColors
-import com.coda.player.core.ui.theme.codaGlassCardColor
 import com.coda.player.core.ui.theme.codaLiquidGlassSurface
 import com.coda.player.core.ui.theme.codaSheetContainerColor
 import com.coda.player.viewmodel.PlayerViewModel
 
 private val QUICK_REACTION_EMOJIS = listOf("🔥", "❤️", "👏", "🎵", "🤯")
+
+private enum class ListenTogetherSetupMode { HOST, JOIN }
+private enum class ListenTogetherActiveTab { ROOM, LISTENERS, CHAT }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,17 +125,19 @@ fun ListenTogetherModalSheet(
             onDismissTrackWarning = { viewModel.dismissListenTogetherTrackWarning() },
             onCopyCode = { code -> clipboard.setText(AnnotatedString(code)) },
             onShareCode = { code ->
-                val link = ListenTogetherCrypto.buildDeepLink(
+                val shareUrl = ListenTogetherCrypto.buildShareUrl(
                     roomCode = code,
                     pin = state.pin,
                     includePin = state.pin.isNotBlank(),
                 )
                 val shareText = buildString {
                     append("Join my CODA Listen Together session!\n")
-                    append("Tap link: $link\n")
-                    append("Room Code: $code")
+                    append(shareUrl)
+                    append("\nRoom Code: ")
+                    append(code)
                     if (state.pin.isNotBlank()) {
-                        append("\nPIN: ${state.pin}")
+                        append("\nPIN: ")
+                        append(state.pin)
                     }
                 }
                 val intent = Intent(Intent.ACTION_SEND).apply {
@@ -255,8 +246,11 @@ fun ListenTogetherSheetContent(
 ) {
     val colors = LocalCodaColors.current
     val accent = colors.accent
+    var setupMode by rememberSaveable { mutableStateOf(ListenTogetherSetupMode.HOST) }
+    var activeTab by rememberSaveable { mutableStateOf(ListenTogetherActiveTab.ROOM) }
     var roomCodeInput by rememberSaveable { mutableStateOf("") }
     var pinInput by rememberSaveable { mutableStateOf("") }
+    var editingName by rememberSaveable { mutableStateOf(false) }
     var nameDraft by rememberSaveable(state.displayName) { mutableStateOf(state.displayName) }
     var chatDraft by rememberSaveable { mutableStateOf("") }
     var copiedFeedback by remember { mutableStateOf(false) }
@@ -265,6 +259,7 @@ fun ListenTogetherSheetContent(
 
     LaunchedEffect(prefillRoomCode, prefillPin) {
         if (!prefillRoomCode.isNullOrBlank()) {
+            setupMode = ListenTogetherSetupMode.JOIN
             roomCodeInput = prefillRoomCode
             if (!prefillPin.isNullOrBlank()) {
                 pinInput = prefillPin
@@ -277,6 +272,7 @@ fun ListenTogetherSheetContent(
         ListenTogetherQrScannerDialog(
             onDismiss = { showQrScanner = false },
             onInviteScanned = { invite ->
+                setupMode = ListenTogetherSetupMode.JOIN
                 roomCodeInput = invite.roomCode
                 val effectivePin = invite.pin.ifBlank { pinInput.trim() }
                 if (invite.pin.isNotBlank()) {
@@ -296,137 +292,112 @@ fun ListenTogetherSheetContent(
             .padding(bottom = 26.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Header
+        // Minimal Header
+        val statusDotColor = when {
+            !state.isActive -> CodaMinimalTextMuted
+            state.isHostReconnecting -> Color(0xFFF59E0B)
+            state.connectionState == ListenTogetherConnectionState.CONNECTED -> accent
+            state.connectionState == ListenTogetherConnectionState.ERROR -> CodaPalette.Danger
+            else -> Color(0xFFF59E0B)
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Podcasts,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(21.dp),
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(statusDotColor),
                 )
-            }
-            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Listen Together",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = CodaMinimalTextPrimary,
+                    maxLines = 1,
                 )
-                Text(
-                    text = "Encrypted real-time sync • Zero signup",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CodaMinimalTextSecondary,
-                )
+                if (state.isActive) {
+                    val badge = when {
+                        state.isHostReconnecting -> "• Reconnecting"
+                        state.role == ListenTogetherRole.HOST -> "• ${state.listenerCount} listening"
+                        state.rttMs != null -> "• ${state.rttMs}ms"
+                        else -> ""
+                    }
+                    if (badge.isNotEmpty()) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            color = CodaMinimalTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             if (state.isActive) {
-                ListenTogetherStatusPill(state = state, onClick = {})
-            }
-        }
-
-        // Participant Display Name
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedTextField(
-                value = nameDraft,
-                onValueChange = { if (it.length <= 24) nameDraft = it },
-                singleLine = true,
-                label = { Text("Your Display Name (optional)") },
-                placeholder = { Text("e.g. Alex", color = CodaMinimalTextMuted) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = CodaMinimalTextSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onSaveDisplayName(nameDraft) }),
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accent,
-                    unfocusedBorderColor = CodaMinimalHairline,
-                    focusedTextColor = CodaMinimalTextPrimary,
-                    unfocusedTextColor = CodaMinimalTextPrimary,
-                ),
-                modifier = Modifier.weight(1f),
-            )
-            if (nameDraft.trim() != state.displayName.trim()) {
                 Box(
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 46.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(accent)
-                        .clickable { onSaveDisplayName(nameDraft) }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
+                        .clip(CircleShape)
+                        .background(CodaPalette.Danger.copy(alpha = 0.14f))
+                        .clickable(onClick = onLeaveRoom)
+                        .padding(horizontal = 13.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        text = "Save",
+                        text = if (state.role == ListenTogetherRole.HOST) "End" else "Leave",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = Color.Black,
+                        color = CodaPalette.Danger,
                     )
                 }
             }
         }
 
         if (!state.isActive) {
-            // Optional Room PIN
-            OutlinedTextField(
-                value = pinInput,
-                onValueChange = { if (it.length <= 16) pinInput = it },
-                singleLine = true,
-                label = { Text("Optional PIN (extra key lock)") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = CodaMinimalTextSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accent,
-                    unfocusedBorderColor = CodaMinimalHairline,
-                    focusedTextColor = CodaMinimalTextPrimary,
-                    unfocusedTextColor = CodaMinimalTextPrimary,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            // Host Card
-            Column(
+            // Segmented Host | Join Toggle
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(codaGlassCardColor(colors, elevated = true))
-                    .border(0.5.dp, CodaMinimalHairline, RoundedCornerShape(16.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .clip(CircleShape)
+                    .background(CodaMinimalBg)
+                    .border(0.5.dp, CodaMinimalHairline, CircleShape)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = "Host a Room",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = CodaMinimalTextPrimary,
+                MinimalSegmentPill(
+                    label = "Host",
+                    selected = setupMode == ListenTogetherSetupMode.HOST,
+                    accent = accent,
+                    onClick = { setupMode = ListenTogetherSetupMode.HOST },
+                    modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = "Share a room code, QR code, or link so friends listen in sync on any Wi-Fi or mobile network.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CodaMinimalTextSecondary,
+                MinimalSegmentPill(
+                    label = "Join",
+                    selected = setupMode == ListenTogetherSetupMode.JOIN,
+                    accent = accent,
+                    onClick = { setupMode = ListenTogetherSetupMode.JOIN },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (setupMode == ListenTogetherSetupMode.HOST) {
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { if (it.length <= 16) pinInput = it },
+                    singleLine = true,
+                    placeholder = { Text("Optional PIN", color = CodaMinimalTextMuted) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = CodaMinimalHairline,
+                        focusedTextColor = CodaMinimalTextPrimary,
+                        unfocusedTextColor = CodaMinimalTextPrimary,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Box(
                     modifier = Modifier
@@ -434,74 +405,40 @@ fun ListenTogetherSheetContent(
                         .defaultMinSize(minHeight = 46.dp)
                         .clip(CircleShape)
                         .background(accent)
-                        .clickable {
-                            if (nameDraft.trim() != state.displayName.trim()) {
-                                onSaveDisplayName(nameDraft)
-                            }
-                            onHostRoom(pinInput.trim())
-                        }
+                        .clickable { onHostRoom(pinInput.trim()) }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "Start Hosting",
+                        text = "Start Room",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = Color.Black,
                     )
                 }
-            }
-
-            // Join Card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(codaGlassCardColor(colors, elevated = false))
-                    .border(0.5.dp, CodaMinimalHairline, RoundedCornerShape(16.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Join a Room",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = CodaMinimalTextPrimary,
-                    )
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(CodaMinimalCardBg)
-                            .border(0.5.dp, accent.copy(alpha = 0.45f), CircleShape)
-                            .clickable { showQrScanner = true }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.QrCodeScanner,
-                            contentDescription = "Scan room QR code",
-                            tint = accent,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Text(
-                            text = "Scan QR",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = accent,
-                        )
-                    }
-                }
-
+            } else {
                 OutlinedTextField(
                     value = roomCodeInput,
                     onValueChange = { raw ->
-                        roomCodeInput = raw.uppercase().take(32)
+                        roomCodeInput = raw.uppercase().take(80)
                     },
                     singleLine = true,
                     placeholder = { Text("CODA-XXXX-XXXX", color = CodaMinimalTextMuted) },
+                    trailingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(accent.copy(alpha = 0.14f))
+                                .clickable { showQrScanner = true }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = "Scan",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = accent,
+                            )
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Characters,
                         imeAction = ImeAction.Go,
@@ -514,7 +451,21 @@ fun ListenTogetherSheetContent(
                             }
                         },
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = CodaMinimalHairline,
+                        focusedTextColor = CodaMinimalTextPrimary,
+                        unfocusedTextColor = CodaMinimalTextPrimary,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { if (it.length <= 16) pinInput = it },
+                    singleLine = true,
+                    placeholder = { Text("PIN (optional)", color = CodaMinimalTextMuted) },
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = accent,
                         unfocusedBorderColor = CodaMinimalHairline,
@@ -530,16 +481,8 @@ fun ListenTogetherSheetContent(
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 46.dp)
                         .clip(CircleShape)
-                        .background(if (canJoin) CodaMinimalElevatedBg else CodaMinimalSheetBg)
-                        .border(
-                            0.5.dp,
-                            if (canJoin) accent.copy(alpha = 0.55f) else CodaMinimalHairline,
-                            CircleShape,
-                        )
+                        .background(if (canJoin) accent else CodaMinimalCardBg)
                         .clickable(enabled = canJoin) {
-                            if (nameDraft.trim() != state.displayName.trim()) {
-                                onSaveDisplayName(nameDraft)
-                            }
                             if (parsedJoin != null) {
                                 onJoinRoom(
                                     parsedJoin.roomCode,
@@ -552,8 +495,8 @@ fun ListenTogetherSheetContent(
                 ) {
                     Text(
                         text = "Join Room",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (canJoin) accent else CodaMinimalTextMuted,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (canJoin) Color.Black else CodaMinimalTextMuted,
                     )
                 }
             }
@@ -583,15 +526,14 @@ fun ListenTogetherSheetContent(
                 }
             }
         } else {
-            // Host Reconnecting Grace Banner
+            // Transient Status / Warning Banners (only shown when triggered)
             if (state.role == ListenTogetherRole.GUEST && state.isHostReconnecting) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xFFF59E0B).copy(alpha = 0.14f))
-                        .border(0.5.dp, Color(0xFFF59E0B).copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -599,17 +541,16 @@ fun ListenTogetherSheetContent(
                         imageVector = Icons.Rounded.Sync,
                         contentDescription = null,
                         tint = Color(0xFFF59E0B),
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "Host switched networks — keeping room alive while waiting for reconnect.",
+                        text = "Host reconnecting…",
                         style = MaterialTheme.typography.bodySmall,
                         color = CodaMinimalTextPrimary,
                     )
                 }
             }
 
-            // Two-Way Unplayable Track Warning Banner
             val warning = state.trackWarning
             if (warning != null) {
                 Row(
@@ -617,8 +558,7 @@ fun ListenTogetherSheetContent(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xFFF59E0B).copy(alpha = 0.14f))
-                        .border(0.5.dp, Color(0xFFF59E0B).copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                        .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                        .padding(start = 12.dp, top = 7.dp, bottom = 7.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -626,7 +566,7 @@ fun ListenTogetherSheetContent(
                         imageVector = Icons.Rounded.ErrorOutline,
                         contentDescription = null,
                         tint = Color(0xFFF59E0B),
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                     Text(
                         text = warning.message,
@@ -636,124 +576,79 @@ fun ListenTogetherSheetContent(
                     )
                     IconButton(
                         onClick = onDismissTrackWarning,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(32.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Dismiss warning",
                             tint = CodaMinimalTextSecondary,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                         )
                     }
                 }
             }
 
-            // Host Pending "Pass the Aux" Requests
             if (state.role == ListenTogetherRole.HOST && state.pendingAuxRequests.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(accent.copy(alpha = 0.12f))
-                        .border(0.5.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Pass the Aux Requests",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = accent,
-                    )
-                    state.pendingAuxRequests.forEach { req ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "${req.displayName} asked to host",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = CodaMinimalTextPrimary,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(accent)
-                                        .clickable { onApprovePassAux(req.peerId) }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                ) {
-                                    Text(
-                                        text = "Pass",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.Black,
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(CodaMinimalCardBg)
-                                        .clickable { onDeclinePassAux(req.peerId) }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                ) {
-                                    Text(
-                                        text = "Decline",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = CodaMinimalTextSecondary,
-                                    )
-                                }
+                state.pendingAuxRequests.forEach { req ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(accent.copy(alpha = 0.12f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "${req.displayName} requested Host",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = CodaMinimalTextPrimary,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accent)
+                                    .clickable { onApprovePassAux(req.peerId) }
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                            ) {
+                                Text(
+                                    text = "Pass",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.Black,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(CodaMinimalCardBg)
+                                    .clickable { onDeclinePassAux(req.peerId) }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                            ) {
+                                Text(
+                                    text = "Decline",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CodaMinimalTextSecondary,
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Room Code, Copy, Share, and QR Invite Card
+            // Compact Room Code Bar + Inline Expandable QR
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(codaGlassCardColor(colors, elevated = true))
-                    .border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                    .padding(16.dp),
+                    .background(CodaMinimalCardBg.copy(alpha = 0.72f))
+                    .border(0.5.dp, CodaMinimalHairline, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (state.role == ListenTogetherRole.HOST) "ROOM CODE" else "CONNECTED ROOM",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.9.sp,
-                        ),
-                        color = CodaMinimalTextMuted,
-                    )
-                    if (state.isRoomLocked) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = Color(0xFFF59E0B),
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = "Locked",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF59E0B),
-                            )
-                        }
-                    }
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -761,478 +656,504 @@ fun ListenTogetherSheetContent(
                 ) {
                     Text(
                         text = state.roomCode,
-                        style = MaterialTheme.typography.headlineSmall.copy(
+                        style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
+                            letterSpacing = 1.sp,
                         ),
                         color = CodaMinimalTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        MinimalActionChip(
+                            label = "QR",
+                            highlighted = showQrCard,
+                            accent = accent,
                             onClick = { showQrCard = !showQrCard },
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.QrCode2,
-                                contentDescription = if (showQrCard) "Hide QR code" else "Show QR code",
-                                tint = if (showQrCard) accent else CodaMinimalTextPrimary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        IconButton(
+                        )
+                        MinimalActionChip(
+                            label = if (copiedFeedback) "Copied" else "Copy",
+                            highlighted = copiedFeedback,
+                            accent = accent,
                             onClick = {
                                 onCopyCode(state.roomCode)
                                 copiedFeedback = true
                             },
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (copiedFeedback) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                contentDescription = "Copy room code",
-                                tint = if (copiedFeedback) accent else CodaMinimalTextPrimary,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                        IconButton(
+                        )
+                        MinimalActionChip(
+                            label = "Share",
+                            highlighted = false,
+                            accent = accent,
+                            accentText = true,
                             onClick = { onShareCode(state.roomCode) },
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = "Share room link",
-                                tint = accent,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
+                        )
                     }
                 }
 
                 AnimatedVisibility(visible = showQrCard) {
-                    val deepLink = remember(state.roomCode, state.pin) {
+                    val qrLink = remember(state.roomCode, state.pin) {
                         ListenTogetherCrypto.buildDeepLink(
                             roomCode = state.roomCode,
                             pin = state.pin,
                             includePin = state.pin.isNotBlank(),
                         )
                     }
-                    Column(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         ListenTogetherQrImage(
-                            deepLinkUrl = deepLink,
-                            modifier = Modifier.size(168.dp),
-                        )
-                        Text(
-                            text = "Scan to join ($deepLink)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CodaMinimalTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                val brokerLabel = state.activeBrokerUrl
-                    ?.removePrefix("wss://")
-                    ?.substringBefore('/')
-                    ?.takeIf { it.isNotBlank() }
-                val rttLabel = state.rttMs?.let { "$it ms RTT" }
-                val metaSummary = buildString {
-                    append(state.statusMessage ?: "Encrypted session active")
-                    if (rttLabel != null) append(" • $rttLabel")
-                    if (brokerLabel != null) append(" • $brokerLabel")
-                    if (state.pin.isNotBlank()) append(" • PIN locked")
-                }
-                Text(
-                    text = metaSummary,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = CodaMinimalTextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            // Host Settings (Allow Guests to Control + Lock Room) or Guest Action Pills
-            if (state.role == ListenTogetherRole.HOST) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(codaGlassCardColor(colors, elevated = false))
-                        .border(0.5.dp, CodaMinimalHairline, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Allow Guests to Control",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = CodaMinimalTextPrimary,
-                            )
-                            Text(
-                                text = "Let listeners play, pause, seek, skip & adjust room speed",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = CodaMinimalTextSecondary,
-                            )
-                        }
-                        Switch(
-                            checked = state.allowGuestControl,
-                            onCheckedChange = onSetAllowGuestControl,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.Black,
-                                checkedTrackColor = accent,
-                            ),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Lock Room",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = CodaMinimalTextPrimary,
-                            )
-                            Text(
-                                text = "Block new listeners from joining",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = CodaMinimalTextSecondary,
-                            )
-                        }
-                        Switch(
-                            checked = state.isRoomLocked,
-                            onCheckedChange = onSetRoomLocked,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.Black,
-                                checkedTrackColor = Color(0xFFF59E0B),
-                            ),
-                        )
-                    }
-                }
-            } else {
-                // Guest actions: Vote to Skip + Pass the Aux + Permission badge
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 42.dp)
-                            .clip(CircleShape)
-                            .background(if (state.hasVotedSkip) accent.copy(alpha = 0.20f) else CodaMinimalCardBg)
-                            .border(
-                                0.5.dp,
-                                if (state.hasVotedSkip) accent else CodaMinimalHairline,
-                                CircleShape,
-                            )
-                            .clickable(onClick = onVoteSkip)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = null,
-                            tint = if (state.hasVotedSkip) accent else CodaMinimalTextPrimary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "Vote Skip (${state.skipVotes.size}/${state.requiredSkipVotes})",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = if (state.hasVotedSkip) accent else CodaMinimalTextPrimary,
-                            maxLines = 1,
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 42.dp)
-                            .clip(CircleShape)
-                            .background(if (state.hasRequestedAux) accent.copy(alpha = 0.14f) else CodaMinimalCardBg)
-                            .border(0.5.dp, CodaMinimalHairline, CircleShape)
-                            .clickable(enabled = !state.hasRequestedAux, onClick = onRequestPassAux)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SwapHoriz,
-                            contentDescription = null,
-                            tint = if (state.hasRequestedAux) accent else CodaMinimalTextSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = if (state.hasRequestedAux) "Aux Requested" else "Pass the Aux",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (state.hasRequestedAux) accent else CodaMinimalTextPrimary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                Text(
-                    text = if (state.allowGuestControl) {
-                        "Guest controls ON • Your play/pause/seek/skip & speed apply to room (EQ & volume stay local)"
-                    } else {
-                        "Host-only controls • Use Vote Skip, Add to Room Queue, Reactions, or keep your EQ/volume personal"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CodaMinimalTextSecondary,
-                )
-            }
-
-            // Listeners / Participants Roster
-            if (state.peers.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(codaGlassCardColor(colors, elevated = false))
-                        .border(0.5.dp, CodaMinimalHairline, RoundedCornerShape(16.dp))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Group,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Participants (${state.peers.size})",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = CodaMinimalTextPrimary,
-                        )
-                    }
-
-                    state.peers.forEach { peer ->
-                        val isSelf = peer.peerId == state.peerId
-                        val labelName = buildString {
-                            append(peer.displayName.ifBlank { if (peer.isHost) "Host" else "Listener" })
-                            if (isSelf) append(" (You)")
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(CodaMinimalCardBg.copy(alpha = 0.65f))
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = labelName,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                color = CodaMinimalTextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = if (peer.isHost) "HOST" else "LISTENER",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (peer.isHost) accent else CodaMinimalTextSecondary,
-                            )
-                            if (state.role == ListenTogetherRole.HOST && !isSelf && !peer.isHost) {
-                                IconButton(
-                                    onClick = { onPassHostToPeer(peer.peerId) },
-                                    modifier = Modifier.size(32.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SwapHoriz,
-                                        contentDescription = "Make host",
-                                        tint = accent,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onKickPeer(peer.peerId) },
-                                    modifier = Modifier.size(32.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Block,
-                                        contentDescription = "Kick participant",
-                                        tint = CodaPalette.Danger,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Reactions & Quick Chat Card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(codaGlassCardColor(colors, elevated = false))
-                    .border(0.5.dp, CodaMinimalHairline, RoundedCornerShape(16.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "Reactions & Quick Chat",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = CodaMinimalTextPrimary,
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    QUICK_REACTION_EMOJIS.forEach { emoji ->
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(CodaMinimalCardBg)
-                                .clickable { onSendReaction(emoji, "") }
-                                .padding(vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(text = emoji, fontSize = 18.sp)
-                        }
-                    }
-                }
-
-                if (state.reactions.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        state.reactions.takeLast(5).forEach { reaction ->
-                            val timeTag = formatReactionTimestamp(reaction.trackPositionMs)
-                            val line = buildString {
-                                append(reaction.emoji)
-                                append(' ')
-                                append(reaction.displayName)
-                                if (reaction.message.isNotBlank()) {
-                                    append(": ")
-                                    append(reaction.message)
-                                }
-                                append(" • ")
-                                append(timeTag)
-                            }
-                            Text(
-                                text = line,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                color = CodaMinimalTextSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = chatDraft,
-                        onValueChange = { if (it.length <= 120) chatDraft = it },
-                        singleLine = true,
-                        placeholder = { Text("Send a quick vibe…", color = CodaMinimalTextMuted) },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(
-                            onSend = {
-                                val trimmed = chatDraft.trim()
-                                if (trimmed.isNotEmpty()) {
-                                    onSendReaction("💬", trimmed)
-                                    chatDraft = ""
-                                }
-                            },
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = accent,
-                            unfocusedBorderColor = CodaMinimalHairline,
-                            focusedTextColor = CodaMinimalTextPrimary,
-                            unfocusedTextColor = CodaMinimalTextPrimary,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = {
-                            val trimmed = chatDraft.trim()
-                            if (trimmed.isNotEmpty()) {
-                                onSendReaction("💬", trimmed)
-                                chatDraft = ""
-                            }
-                        },
-                        enabled = chatDraft.trim().isNotEmpty(),
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (chatDraft.trim().isNotEmpty()) accent else CodaMinimalCardBg,
-                            ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Send reaction message",
-                            tint = if (chatDraft.trim().isNotEmpty()) Color.Black else CodaMinimalTextMuted,
-                            modifier = Modifier.size(18.dp),
+                            deepLinkUrl = qrLink,
+                            modifier = Modifier.size(156.dp),
                         )
                     }
                 }
             }
 
-            // Leave / End Session Button
+            // Inner Segmented Tabs: Room | Listeners (N) | Chat
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
                     .clip(CircleShape)
-                    .background(CodaPalette.Danger.copy(alpha = 0.16f))
-                    .border(0.5.dp, CodaPalette.Danger.copy(alpha = 0.45f), CircleShape)
-                    .clickable(onClick = onLeaveRoom)
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+                    .background(CodaMinimalBg)
+                    .border(0.5.dp, CodaMinimalHairline, CircleShape)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = null,
-                    tint = CodaPalette.Danger,
-                    modifier = Modifier.size(18.dp),
+                MinimalSegmentPill(
+                    label = "Room",
+                    selected = activeTab == ListenTogetherActiveTab.ROOM,
+                    accent = Color.White,
+                    subtleFill = true,
+                    onClick = { activeTab = ListenTogetherActiveTab.ROOM },
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (state.role == ListenTogetherRole.HOST) "End Session" else "Leave Room",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = CodaPalette.Danger,
+                MinimalSegmentPill(
+                    label = "Listeners (${state.peers.size.coerceAtLeast(1)})",
+                    selected = activeTab == ListenTogetherActiveTab.LISTENERS,
+                    accent = Color.White,
+                    subtleFill = true,
+                    onClick = { activeTab = ListenTogetherActiveTab.LISTENERS },
+                    modifier = Modifier.weight(1f),
+                )
+                MinimalSegmentPill(
+                    label = "Chat",
+                    selected = activeTab == ListenTogetherActiveTab.CHAT,
+                    accent = Color.White,
+                    subtleFill = true,
+                    onClick = { activeTab = ListenTogetherActiveTab.CHAT },
+                    modifier = Modifier.weight(1f),
                 )
             }
+
+            when (activeTab) {
+                ListenTogetherActiveTab.ROOM -> {
+                    if (state.role == ListenTogetherRole.HOST) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Allow Guest Control",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = CodaMinimalTextPrimary,
+                                )
+                                Switch(
+                                    checked = state.allowGuestControl,
+                                    onCheckedChange = onSetAllowGuestControl,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.Black,
+                                        checkedTrackColor = accent,
+                                    ),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Lock Room",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = CodaMinimalTextPrimary,
+                                )
+                                Switch(
+                                    checked = state.isRoomLocked,
+                                    onCheckedChange = onSetRoomLocked,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.Black,
+                                        checkedTrackColor = Color(0xFFF59E0B),
+                                    ),
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 40.dp)
+                                    .clip(CircleShape)
+                                    .background(if (state.hasVotedSkip) accent.copy(alpha = 0.18f) else CodaMinimalCardBg)
+                                    .border(
+                                        0.5.dp,
+                                        if (state.hasVotedSkip) accent else CodaMinimalHairline,
+                                        CircleShape,
+                                    )
+                                    .clickable(onClick = onVoteSkip)
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Vote Skip (${state.skipVotes.size}/${state.requiredSkipVotes})",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = if (state.hasVotedSkip) accent else CodaMinimalTextPrimary,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 40.dp)
+                                    .clip(CircleShape)
+                                    .background(if (state.hasRequestedAux) accent.copy(alpha = 0.12f) else CodaMinimalCardBg)
+                                    .border(0.5.dp, CodaMinimalHairline, CircleShape)
+                                    .clickable(enabled = !state.hasRequestedAux, onClick = onRequestPassAux)
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (state.hasRequestedAux) "Requested Host" else "Pass the Aux",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (state.hasRequestedAux) accent else CodaMinimalTextPrimary,
+                                )
+                            }
+                        }
+                    }
+
+                    // Minimal Quick Emoji Strip
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        QUICK_REACTION_EMOJIS.forEach { emoji ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(CodaMinimalCardBg.copy(alpha = 0.72f))
+                                    .clickable { onSendReaction(emoji, "") }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(text = emoji, fontSize = 18.sp)
+                            }
+                        }
+                    }
+                }
+
+                ListenTogetherActiveTab.LISTENERS -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (editingName) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = nameDraft,
+                                    onValueChange = { if (it.length <= 24) nameDraft = it },
+                                    singleLine = true,
+                                    placeholder = { Text("Display name", color = CodaMinimalTextMuted) },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            onSaveDisplayName(nameDraft)
+                                            editingName = false
+                                        },
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = accent,
+                                        unfocusedBorderColor = CodaMinimalHairline,
+                                        focusedTextColor = CodaMinimalTextPrimary,
+                                        unfocusedTextColor = CodaMinimalTextPrimary,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(accent)
+                                        .clickable {
+                                            onSaveDisplayName(nameDraft)
+                                            editingName = false
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = "Save",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.Black,
+                                    )
+                                }
+                            }
+                        }
+
+                        state.peers.forEach { peer ->
+                            val isSelf = peer.peerId == state.peerId
+                            val labelName = buildString {
+                                append(peer.displayName.ifBlank { if (peer.isHost) "Host" else "Listener" })
+                                if (isSelf) append(" (You)")
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(CodaMinimalCardBg.copy(alpha = 0.6f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = labelName,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = CodaMinimalTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (peer.isHost) {
+                                    Text(
+                                        text = "Host",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = accent,
+                                    )
+                                }
+                                if (isSelf) {
+                                    IconButton(
+                                        onClick = { editingName = !editingName },
+                                        modifier = Modifier.size(30.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "Edit display name",
+                                            tint = CodaMinimalTextSecondary,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
+                                }
+                                if (state.role == ListenTogetherRole.HOST && !isSelf && !peer.isHost) {
+                                    IconButton(
+                                        onClick = { onPassHostToPeer(peer.peerId) },
+                                        modifier = Modifier.size(30.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SwapHoriz,
+                                            contentDescription = "Make host",
+                                            tint = accent,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onKickPeer(peer.peerId) },
+                                        modifier = Modifier.size(30.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Block,
+                                            contentDescription = "Kick participant",
+                                            tint = CodaPalette.Danger,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ListenTogetherActiveTab.CHAT -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.reactions.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                state.reactions.takeLast(5).forEach { reaction ->
+                                    val timeTag = formatReactionTimestamp(reaction.trackPositionMs)
+                                    val line = buildString {
+                                        append(reaction.emoji)
+                                        append(' ')
+                                        append(reaction.displayName)
+                                        if (reaction.message.isNotBlank()) {
+                                            append(": ")
+                                            append(reaction.message)
+                                        }
+                                        append(" • ")
+                                        append(timeTag)
+                                    }
+                                    Text(
+                                        text = line,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        color = CodaMinimalTextSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(CodaMinimalCardBg.copy(alpha = 0.55f))
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = chatDraft,
+                                onValueChange = { if (it.length <= 120) chatDraft = it },
+                                singleLine = true,
+                                placeholder = { Text("Message…", color = CodaMinimalTextMuted) },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        val trimmed = chatDraft.trim()
+                                        if (trimmed.isNotEmpty()) {
+                                            onSendReaction("💬", trimmed)
+                                            chatDraft = ""
+                                        }
+                                    },
+                                ),
+                                shape = CircleShape,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = accent,
+                                    unfocusedBorderColor = CodaMinimalHairline,
+                                    focusedTextColor = CodaMinimalTextPrimary,
+                                    unfocusedTextColor = CodaMinimalTextPrimary,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    val trimmed = chatDraft.trim()
+                                    if (trimmed.isNotEmpty()) {
+                                        onSendReaction("💬", trimmed)
+                                        chatDraft = ""
+                                    }
+                                },
+                                enabled = chatDraft.trim().isNotEmpty(),
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (chatDraft.trim().isNotEmpty()) accent else CodaMinimalCardBg,
+                                    ),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = "Send reaction message",
+                                    tint = if (chatDraft.trim().isNotEmpty()) Color.Black else CodaMinimalTextMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun MinimalSegmentPill(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtleFill: Boolean = false,
+) {
+    val bg = when {
+        selected && subtleFill -> Color.White.copy(alpha = 0.12f)
+        selected -> accent
+        else -> Color.Transparent
+    }
+    val fg = when {
+        selected && subtleFill -> CodaMinimalTextPrimary
+        selected -> Color.Black
+        else -> CodaMinimalTextSecondary
+    }
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun MinimalActionChip(
+    label: String,
+    highlighted: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    accentText: Boolean = false,
+) {
+    val bg = when {
+        highlighted -> accent
+        accentText -> accent.copy(alpha = 0.14f)
+        else -> Color.White.copy(alpha = 0.07f)
+    }
+    val fg = when {
+        highlighted -> Color.Black
+        accentText -> accent
+        else -> CodaMinimalTextPrimary
+    }
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = fg,
+            maxLines = 1,
+        )
     }
 }
 

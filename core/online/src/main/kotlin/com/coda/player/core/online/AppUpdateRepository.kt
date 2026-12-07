@@ -249,7 +249,7 @@ class AppUpdateRepository @Inject constructor(
     )
 
     companion object {
-        const val DEFAULT_VERSION = "0.1.19"
+        const val DEFAULT_VERSION = "0.1.20"
         const val DEFAULT_LATEST_JSON_URL =
             "https://github.com/gautamcoder235/Offline-player/releases/latest/download/latest.json"
         const val DEFAULT_GITHUB_API_URL =
